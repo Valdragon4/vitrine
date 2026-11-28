@@ -31,7 +31,7 @@ argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 ap = argparse.ArgumentParser()
 ap.add_argument('--textures', required=True)
 ap.add_argument('--sortie', required=True)
-ap.add_argument('--ao', type=int, default=2048, help="taille de l'occlusion cuite")
+ap.add_argument('--ao', type=int, default=1024, help="taille de l'occlusion cuite")
 ap.add_argument('--echantillons', type=int, default=64)
 ap.add_argument('--sans-cuisson', action='store_true')
 A = ap.parse_args(argv)
@@ -118,14 +118,28 @@ def srgb(h):
     return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
 
 
-facade = pbr('enduit_facade', 'painted_plaster_wall', (2.0, 2.0), tint=srgb('#f3e6cc'))
-interieur = pbr('enduit_interieur', 'painted_plaster_wall', (2.0, 2.0), tint=srgb('#fbf3e3'), normal=0.5)
-pierre = pbr('pierre', 'stone_brick_wall_001', (2.5, 2.5))
-tuiles = pbr('tuiles', 'clay_roof_tiles_02', (2.5, 2.5))
-bois_peint = pbr('bois_porte', 'wood_cabinet_worn_long', (1.0, 0.5), tint=srgb('#7a2c22'))
-carrelage = pbr('carrelage', 'floor_tiles_06', (3.0, 3.0))
-bois = pbr('bois_comptoir', 'wood_table_worn', (0.55, 0.55))
-volets = pbr('volets', 'wood_cabinet_worn_long', (1.0, 0.5), tint=srgb('#6f8fa3'))
+def shared(name, hexa):
+    """Matière photographique partagée de la ville (`surface:<nom>:<teinte>`), sans texture embarquée :
+    le moteur lui substitue la bibliothèque PBR de toute la ville (voir commun.py)."""
+    key = f'surface:{name}:{hexa}'
+    if key in MATS:
+        return MATS[key]
+    m = bpy.data.materials.new(key); m.use_nodes = True
+    b = m.node_tree.nodes['Principled BSDF']
+    b.inputs['Base Color'].default_value = (*srgb(hexa), 1)
+    b.inputs['Roughness'].default_value = 0.85
+    MATS[key] = m
+    return m
+
+
+facade = shared('plaster', '#f3e6cc')
+interieur = shared('plaster', '#fbf3e3')
+pierre = shared('stone', '#ece3d3')
+tuiles = shared('tiles', '#ffffff')
+bois_peint = shared('wood', '#7a2c22')
+carrelage = pbr('carrelage', 'floor_tiles_06', (3.0, 3.0))   # seule texture propre : la bibliothèque n'a pas de carreaux
+bois = shared('wood', '#8a5a3a')
+volets = shared('wood', '#6f8fa3')
 zinc = plain('zinc', srgb('#8a9095'), rough=0.35, metal=1.0)
 fer = plain('fer_forge', srgb('#1c1f22'), rough=0.45, metal=0.8)
 laiton = plain('laiton', srgb('#c9a24a'), rough=0.25, metal=1.0)
@@ -378,7 +392,7 @@ cyl('descente', zinc, (W / 2 + 0.12, yb - 0.05, hd - 0.05), (W / 2 + 0.12, 0.1, 
 box('cheminee', pierre, 2.2, H + 1.9, -1.2, 0.75, 2.6, 0.95)
 box('cheminee_couronne', pierre, 2.2, H + 3.25, -1.2, 0.9, 0.12, 1.1)
 for k in (-1, 1):
-    cyl(f'mitron_{k}', MATS['tuiles'], (2.2 + k * 0.18, H + 3.3, -1.2), (2.2 + k * 0.18, H + 3.6, -1.2), 0.08, 10)
+    cyl(f'mitron_{k}', tuiles, (2.2 + k * 0.18, H + 3.3, -1.2), (2.2 + k * 0.18, H + 3.6, -1.2), 0.08, 10)
 
 # ---------------------------------------------------------------- boutique
 # comptoir (mêmes cotes que le moteur : la tablette est posée à son extrémité est)

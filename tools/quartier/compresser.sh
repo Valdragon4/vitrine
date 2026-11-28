@@ -10,7 +10,7 @@ for q in haute:1024:512 basse:512:256; do
   $G resize "$SRC" "$T/1.glb" --width "$big" --height "$big"
   $G resize "$T/1.glb" "$T/2.glb" --width "$small" --height "$small" --pattern "*_nor_*"
   $G resize "$T/2.glb" "$T/3.glb" --width "$small" --height "$small" --pattern "*_arm_*"
-  $G optimize "$T/3.glb" "$T/4.glb" --compress meshopt --texture-compress false --simplify false
+  $G optimize "$T/3.glb" "$T/4.glb" --compress meshopt --texture-compress false --simplify false --palette false
   if [ "$n" = haute ]; then $G etc1s "$T/4.glb" "$OUT/boulangerie.glb" --quality 128
   else cp "$T/4.glb" "$OUT/boulangerie-basse.glb"; fi
 done

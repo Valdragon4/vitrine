@@ -233,23 +233,12 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     const tablet = device(group, 0.27, 0.185, 0.012, screens.ordely, 0.01);
     tablet.g.position.set(0.4, 1.2, 0.12); tablet.g.rotation.set(-0.35, 0.48, 0, 'YXZ');
     finish(group, b);
-    // ce qui reste vivant quand le modèle Blender remplace l'enveloppe
-    const keep = new Set<THREE.Object3D>([tablet.g, stand, baker.g, chimney]);
-    const procedural = group.children.filter((o) => !keep.has(o));
     return {
       kb: { group, chimney, x: K.x, z: K.z, light: world(group, 0, 3.0, 0.6), tag: world(group, 0, H + 3.4, 0) },
       tablet: focusOf(tablet.screen, 0.165), baker,
-      adopt(root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) {
-        procedural.forEach((o) => { o.visible = false; });
-        root.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (!m.isMesh) return;
-          m.castShadow = true; m.receiveShadow = true;
-          (Array.isArray(m.material) ? m.material : [m.material]).forEach(onMaterial);
-        });
-        group.add(root);
-        root.updateMatrixWorld(true);
-      },
+      // ce qui reste vivant quand le modèle Blender remplace l'enveloppe ; ses matières `surface:*`
+      // reçoivent la bibliothèque photographique de la ville (le modèle n'embarque plus que ses images propres)
+      adopt: adoptModel(group, new Set<THREE.Object3D>([tablet.g, stand, baker.g, chimney])),
     };
   })();
 
