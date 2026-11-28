@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import type { Surface, Textures } from './textures';
+import { variant } from './warmup';
 
 /**
  * Matériaux photographiques de toute la ville (Poly Haven, CC0 ; fabriqués par
@@ -90,7 +91,11 @@ export function dressLate(m: THREE.MeshStandardMaterial, name: string): boolean 
   return !!t;
 }
 
-export async function applyPbr(tex: Textures, users: SurfaceUsers, loaders: Loaders, quality: 'high' | 'low', aniso: number, alive: () => boolean): Promise<void> {
+/** Prépare (compile) les matières sous leur forme habillée avant qu'on les change : voir `warmup.ts`. */
+export type PrepareSwap = (swap: Map<THREE.Material, THREE.Material>) => Promise<void>;
+
+export async function applyPbr(tex: Textures, users: SurfaceUsers, loaders: Loaders, quality: 'high' | 'low', aniso: number, alive: () => boolean,
+  prepare?: PrepareSwap): Promise<void> {
   const high = quality === 'high';
   const base = high ? '/quartier/pbr/' : '/quartier/pbr/basse/';
   const ext = high ? '.ktx2' : '.jpg';
@@ -114,6 +119,13 @@ export async function applyPbr(tex: Textures, users: SurfaceUsers, loaders: Load
       const [diff, nor, arm] = await Promise.all([load(name, 'diff', metres), load(name, 'nor', metres), load(name, 'arm', metres)]);
       if (!alive()) { [diff, nor, arm].forEach((t) => t.dispose()); return; }
       const t = { diff, nor, arm };
+      // les programmes de la forme habillée se compilent pendant que la ville garde l'ancienne
+      if (prepare) {
+        const swap = new Map<THREE.Material, THREE.Material>();
+        for (const m of users.get(surface!) ?? mats) swap.set(m, variant(m, (c) => dress(c, name, t)));
+        await prepare(swap);
+        if (!alive()) return;
+      }
       loaded.set(name, t);
       // on relit la liste maintenant : des bâtiments modélisés ont pu s'y ajouter pendant le chargement
       for (const m of users.get(surface!) ?? mats) dress(m, name, t);

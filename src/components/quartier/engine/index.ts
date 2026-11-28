@@ -8,6 +8,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { makeLoaders, MODELS, SKY, skyRotation } from './assets';
 import { applyPbr } from './pbr';
 import { loadProps } from './props';
+import { breathe, makeWarmup, variant, warmPasses } from './warmup';
 import { buildCity } from './city';
 import { buildLife } from './life';
 import { makeTextures } from './textures';
@@ -52,6 +53,8 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
 
   // Les plaques émaillées sont dessinées avec la police du site : on l'attend.
   try { await document.fonts.ready; } catch { /* police de repli */ }
+  // La construction se fait par étapes (`breathe`) : entre deux, le navigateur reprend la main
+  // (défilement, texte). D'un seul bloc, elle figeait la page une à deux secondes à l'arrivée.
 
   let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
@@ -60,6 +63,9 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
   let pixelRatio = Math.min(quality === 'high' ? 1.5 : 1.25, window.devicePixelRatio || 1);
   renderer.setPixelRatio(pixelRatio);
+  // Taille définitive tout de suite, quand la carte n'a encore rien à faire : redimensionner le
+  // canvas attend la fin de tout le travail graphique en cours (le ciel, plus loin : 0,6 s figée).
+  renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
   // Neutral (Khronos PBR Neutral) : les couleurs des textures et des écrans restent
   // celles de l'image source, seules les hautes lumières sont compressées. AgX
   // délavait les écrans (le rendu tonal s'applique à toute l'image, écrans compris).
@@ -89,6 +95,7 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     skyTex.mapping = THREE.EquirectangularReflectionMapping;
   } catch (err) { console.warn('Quartier : ciel HDR indisponible, carte peinte', err); }
   const envSource = skyTex ?? paintEnvironment(sunDir);
+  await breathe();
   const envRT = pmrem.fromEquirectangular(envSource);
   if (!skyTex) envSource.dispose();
   scene.environment = envRT.texture;
@@ -120,11 +127,15 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   scene.add(lamp);
 
   // ---------------------------------------------------------------- ville
+  await breathe();
   const tex = makeTextures(rnd, renderer.capabilities.getMaxAnisotropy());
+  await breathe();
   const city = buildCity(scene, tex, rnd, quality);
+  await breathe();
   // Opaques par défaut ; ils ne deviennent transparents que pendant les rayons X.
   city.fade.forEach((m) => { m.transparent = false; m.depthWrite = true; });
   const life = buildLife(scene, rnd, tex.cloud, city.keys.buildings.bakery.chimney, quality);
+  await breathe();
   const B = city.keys.buildings;
   const anchors: Record<AnchorName, THREE.Vector3> = {
     bakery: B.bakery.tag, sport: B.sport.tag, cinema: B.cinema.tag, asso: B.asso.tag,
@@ -155,7 +166,12 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   }
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.5, 0.93);
   composer.addPass(bloom);
-  composer.addPass(new OutputPass());
+  const output = new OutputPass();
+  // réglage que la passe ne ferait qu'à sa première image (et qui recompilerait son shader) :
+  // posé d'avance, le shader compilé en arrière-plan (warmPasses) est le bon
+  output.material.defines = { SRGB_TRANSFER: '', NEUTRAL_TONE_MAPPING: '' };
+  Object.assign(output, { _outputColorSpace: renderer.outputColorSpace, _toneMapping: renderer.toneMapping });
+  composer.addPass(output);
   // sans MSAA (qualité basse), un anticrénelage en fin de chaîne : les arêtes fines ne scintillent plus
   if (quality === 'low') composer.addPass(new SMAAPass());
 
@@ -178,7 +194,9 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   let viewW = 1, viewH = 1;
   function resize() {
     viewW = canvas.clientWidth || window.innerWidth; viewH = canvas.clientHeight || window.innerHeight;
-    renderer.setSize(viewW, viewH, false);
+    // même taille : on ne touche pas au canvas (le redimensionner attend la carte graphique)
+    const now = renderer.getSize(size);
+    if (now.x !== viewW || now.y !== viewH) renderer.setSize(viewW, viewH, false);
     composer.setSize(viewW, viewH);
     renderer.getDrawingBufferSize(size);
     camera.aspect = viewW / viewH;
@@ -219,7 +237,7 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   let s = readScroll(), lastChapter = -1;
   const timers: Timers = { order: 0, coucou: 0, gym: 0, tv: 0, film: 0, sms: 0 };
   const camP = new THREE.Vector3(), camL = new THREE.Vector3(), proj = new THREE.Vector3();
-  let transparentNow = false, warming = false;
+  let transparentNow = false;
   let shadowExtent = 0;
   // qualité adaptative : on mesure la durée des images une fois la ville compilée
   let ema = 16, slowFor = 0, level = 0, started = 0;
@@ -232,7 +250,6 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
 
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
-    if (warming) return;
     const raw = Math.max(0, now - last);
     const dt = Math.min(0.05, raw / 1000);
     last = now;
@@ -373,24 +390,39 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
 
     composer.render(dt);
   }
-  raf = requestAnimationFrame(frame);
+  // Shaders compilés en arrière-plan avant tout affichage (voir warmup.ts) : la première image
+  // et chaque arrivée (matières, modèles, arbres, voitures, grue) n'en compilent plus aucun
+  // d'un bloc dans le fil principal, qui figeait la page plusieurs secondes au chargement.
+  const warmup = makeWarmup(renderer, camera, scene, target, () => (gtao as unknown as { normalMaterial?: THREE.Material } | null)?.normalMaterial ?? null);
 
-  // Matières photographiques de toute la ville, puis bâtiments modélisés : chargés après
-  // la première image, ils remplacent les textures peintes et l'enveloppe procédurale.
+  // Matières photographiques de toute la ville, puis bâtiments modélisés : téléchargés pendant
+  // que la ville se compile, ils remplacent les textures peintes et l'enveloppe procédurale
+  // une fois leurs shaders prêts. Chacun est préparé hors scène, puis montré d'un coup.
   let alive = true;
   const pending: Promise<unknown>[] = [];
   const track = <T,>(p: Promise<T>) => { pending.push(p.catch(() => undefined)); return p; };
-  track(applyPbr(tex, city.surfaces, loaders, quality, renderer.capabilities.getMaxAnisotropy(), () => alive))
-    .catch((err) => console.warn('Quartier : matières photographiques indisponibles', err));
+  /** Compile `root` hors scène, puis l'affiche (`show`) si le moteur vit encore. */
+  const stage = async (root: THREE.Object3D, show: () => void) => {
+    await warmup(root);
+    if (alive) show();
+  };
   const adoptMaterial = (m: THREE.Material) => {
     if (m.transparent || city.fade.includes(m)) return; // verres : toujours transparents, hors du fondu
     m.transparent = transparentNow; m.depthWrite = !transparentNow;
     city.fade.push(m);
   };
-  track(loadProps(scene, city.props, loaders.gltf, quality, adoptMaterial, () => alive))
+  const initial = Promise.all([
+    warmup(scene),
+    warmPasses(renderer, camera, target, composer.passes.map((pass, i) => ({ pass, toScreen: i === composer.passes.length - 1 }))),
+  ]);
+  track(initial.then(() => applyPbr(tex, city.surfaces, loaders, quality, renderer.capabilities.getMaxAnisotropy(), () => alive, (swap) => warmup(scene, swap))))
+    .catch((err) => console.warn('Quartier : matières photographiques indisponibles', err));
+  const propsGroup = new THREE.Group();
+  track(loadProps(propsGroup, city.props, loaders.gltf, quality, adoptMaterial, () => alive)
+    .then(() => stage(propsGroup, () => { scene.add(propsGroup); city.props.group.visible = false; })))
     .catch((err) => console.warn('Quartier : arbres et mobilier modélisés indisponibles, volumes simples gardés', err));
   // chantier et grue : la tête de la grue tourne et la charge se balance, comme avant
-  track(loaders.gltf.loadAsync(quality === 'high' ? '/quartier/chantier.glb' : '/quartier/chantier-basse.glb')).then((g) => {
+  track(loaders.gltf.loadAsync(quality === 'high' ? '/quartier/chantier.glb' : '/quartier/chantier-basse.glb').then((g) => {
     if (!alive) return;
     const root = g.scene;
     const tete = root.children.find((c) => c.name.startsWith('grue_tete'));
@@ -403,17 +435,23 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
       m.castShadow = true; m.receiveShadow = true;
       (Array.isArray(m.material) ? m.material : [m.material]).forEach(adoptMaterial);
     });
-    scene.add(root);
-    city.site.group.visible = false; city.site.crane.visible = false;
-    city.anim.jib = tete; city.anim.load = charge;
-  }).catch((err) => console.warn('Quartier : chantier modélisé indisponible, version simple gardée', err));
-  track(loaders.gltf.loadAsync('/quartier/voitures.glb')).then((g) => { if (alive) life.adoptCars(g.scene); })
-    .catch((err) => console.warn('Quartier : voitures modélisées indisponibles, voitures simples gardées', err));
+    return stage(root, () => {
+      scene.add(root);
+      city.site.group.visible = false; city.site.crane.visible = false;
+      city.anim.jib = tete; city.anim.load = charge;
+    });
+  })).catch((err) => console.warn('Quartier : chantier modélisé indisponible, version simple gardée', err));
+  track(loaders.gltf.loadAsync('/quartier/voitures.glb').then((g) => {
+    if (!alive) return;
+    const cars = new THREE.Group();
+    const show = life.adoptCars(g.scene, cars);
+    return stage(cars, () => { scene.add(cars); show(); });
+  })).catch((err) => console.warn('Quartier : voitures modélisées indisponibles, voitures simples gardées', err));
   // bâtiments qu'on visite, modélisés : chacun remplace son enveloppe procédurale à l'arrivée
   (Object.keys(MODELS) as (keyof typeof MODELS)[]).forEach((key) => {
-    track(loaders.gltf.loadAsync(MODELS[key][quality])).then((g) => {
+    track(loaders.gltf.loadAsync(MODELS[key][quality]).then((g) => {
       if (!alive) return;
-      city.keys.adopt[key]?.(g.scene, (m) => {
+      const show = city.keys.adopt[key]?.(g.scene, (m) => {
         const st = m as THREE.MeshStandardMaterial;
         // reflets mesurés : verre, laiton et zinc des modèles sont trop lisses sous ce ciel lumineux
         if (st.isMeshStandardMaterial && !st.userData.bakedAo) {
@@ -424,18 +462,22 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
         }
         adoptMaterial(m);
       });
-    }).catch((err) => console.warn(`Quartier : modèle « ${key} » indisponible, version procédurale gardée`, err));
+      if (show) return stage(g.scene, show);
+    })).catch((err) => console.warn(`Quartier : modèle « ${key} » indisponible, version procédurale gardée`, err));
   });
 
-  // Préchauffage. Le premier passage sous la place rendait toute la ville transparente d'un coup
-  // (un programme de shader neuf par matière), et la grue montrait des textures jamais envoyées
-  // à la carte graphique : la caméra ramait la première fois. Une fois tout chargé, on compile les
-  // deux variantes de chaque matière (opaque et transparente) et on envoie toutes les textures,
-  // pendant que le lecteur est encore en haut de la page.
+  // La ville procédurale s'affiche dès que ses shaders sont prêts (le texte reste lisible et la
+  // page défile pendant ce temps). La première image envoie encore textures et géométrie à la
+  // carte (une demi-seconde) : elle passe avant le fondu d'apparition, le canvas est invisible.
+  await initial;
+  raf = requestAnimationFrame(frame);
+
+  // Préchauffage. Le premier passage sous la place rend toute la ville transparente d'un coup
+  // (un programme de shader neuf par matière) : la caméra ramait la première fois. Une fois tout
+  // chargé, on compile la variante transparente de chaque matière sur des copies (l'image continue
+  // d'avancer) et on envoie toutes les textures, pendant que le lecteur est encore en haut de page.
   const warm = async () => {
     await Promise.all(pending);
-    // les .then() d'adoption passent après les promesses suivies : on leur laisse une image
-    await new Promise((r) => requestAnimationFrame(r));
     if (!alive) return;
     const textures = new Set<THREE.Texture>();
     scene.traverse((o) => {
@@ -445,29 +487,9 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
       });
     });
     for (const t of textures) { renderer.initTexture(t); }
-    const set = (on: boolean) => city.fade.forEach((m) => { m.transparent = on; m.depthWrite = !on; m.needsUpdate = true; });
-    // pendant la compilation de la variante transparente, l'image reste figée : rendue ainsi,
-    // la ville apparaîtrait sans profondeur l'espace de quelques images
-    warming = true;
-    const was = transparentNow;
-    try {
-      for (const on of [!was, was]) {
-        set(on);
-        // la ville est rendue dans la cible du composer, pas à l'écran : sans rendu tonal ni
-        // conversion sRGB (OutputPass s'en charge). Compilés écran lié, les programmes avaient
-        // TONE_MAPPING en plus et ne servaient jamais. three lit la cible pendant la partie
-        // synchrone de compileAsync : on la relâche aussitôt.
-        renderer.setRenderTarget(target);
-        const compiled = renderer.compileAsync(scene, camera);
-        renderer.setRenderTarget(null);
-        await compiled;
-        if (!alive) return;
-      }
-    } finally {
-      set(transparentNow = was);
-      warming = false;
-      started = 0; ema = 16; slowFor = 0; last = performance.now(); // la mesure de fluidité ne compte pas le préchauffage
-    }
+    const swap = new Map<THREE.Material, THREE.Material>();
+    for (const m of city.fade) swap.set(m, variant(m, (c) => { c.transparent = !transparentNow; c.depthWrite = transparentNow; }));
+    await warmup(scene, swap);
   };
   warm().catch((err) => console.warn('Quartier : préchauffage incomplet', err));
 

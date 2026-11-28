@@ -208,8 +208,12 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     }
     Object.values(C).forEach((im) => { im.instanceMatrix.needsUpdate = true; });
   }
-  /** Remplace les voitures simples par les modèles (glTF de tools/quartier/voitures.py). */
-  function adoptCars(root: THREE.Object3D) {
+  /**
+   * Remplace les voitures simples par les modèles (glTF de tools/quartier/voitures.py). Les
+   * instances vont dans `parent` (hors scène, le temps de compiler leurs shaders) ; le
+   * remplacement n'a lieu qu'à l'appel de la fonction rendue.
+   */
+  function adoptCars(root: THREE.Object3D, parent: THREE.Object3D): () => void {
     const all = [...vehicles.map((v) => v.type), ...parkedTypes];
     const counts = CAR_TYPES.map((_, k) => all.filter((t) => t === k).length);
     const used = CAR_TYPES.map(() => 0);
@@ -218,7 +222,7 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
       const im = new THREE.InstancedMesh(p.geometry, p.material, count);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false;
-      scene.add(im);
+      parent.add(im);
       return { part: p, im };
     };
     const byType = CAR_TYPES.map((t, k) => parts(root, 'voiture_' + t.name).map((p) => {
@@ -229,9 +233,11 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     }));
     const wheels = parts(root, 'roue').map((p) => mk(p, all.length * 4));
     if (!byType.every((l) => l.length) || !wheels.length) throw new Error('modèles de voitures incomplets');
-    models = { byType, wheels, slot };
-    Object.values(C).forEach((im) => { im.visible = false; });
-    drawVehicles();
+    return () => {
+      models = { byType, wheels, slot };
+      Object.values(C).forEach((im) => { im.visible = false; });
+      drawVehicles();
+    };
   }
 
   // ---------------------------------------------------------------- passants, instanciés

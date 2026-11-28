@@ -68,7 +68,8 @@ export interface Keys {
   focus: { tablet: Focus; passer: Focus; tv: Focus; film: Focus; akh: Focus; alhpi: Focus; alhpiPhone: Focus };
   update(s: number, time: number, dt: number, timers: Timers): void;
   /** Remplace l'enveloppe procédurale d'un bâtiment par un modèle (glTF), en gardant ce qui vit. */
-  adopt: Partial<Record<KeyName, (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => void>>;
+  /** Prépare l'adoption d'un modèle (matières, UV) ; la fonction rendue l'affiche à la place de l'enveloppe. */
+  adopt: Partial<Record<KeyName, (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => () => void>>;
 }
 
 const ID = new THREE.Matrix4();
@@ -151,7 +152,6 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
    * deviennent les matières photographiques partagées de la ville, en gardant l'occlusion cuite.
    */
   const adoptModel = (group: THREE.Group, keep: Set<THREE.Object3D>) => (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => {
-    group.children.forEach((o) => { if (!keep.has(o)) o.visible = false; });
     root.updateMatrixWorld(true);
     const surfaceOf = (mat: THREE.Material) => {
       const [kind, name] = (mat.name || '').split(':');
@@ -194,8 +194,11 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
       });
       mesh.material = Array.isArray(mesh.material) ? list : list[0];
     });
-    group.add(root);
-    root.updateMatrixWorld(true);
+    return () => {
+      group.children.forEach((o) => { if (!keep.has(o)) o.visible = false; });
+      group.add(root);
+      root.updateMatrixWorld(true);
+    };
   };
 
   // Personnage simple : buste, tête, bras et jambes articulés aux épaules et aux hanches.

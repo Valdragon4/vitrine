@@ -50,7 +50,7 @@ export function parts(root: THREE.Object3D, name: string): Part[] {
   return out;
 }
 
-export async function loadProps(scene: THREE.Scene, props: Props, gltf: GLTFLoader, quality: 'high' | 'low',
+export async function loadProps(parent: THREE.Object3D, props: Props, gltf: GLTFLoader, quality: 'high' | 'low',
   onMaterial: (m: THREE.Material) => void, alive: () => boolean): Promise<void> {
   const high = quality === 'high';
   const [trees, kit] = await Promise.all([gltf.loadAsync(PROP_MODELS.trees[quality]), gltf.loadAsync(PROP_MODELS.kit[quality])]);
@@ -68,7 +68,7 @@ export async function loadProps(scene: THREE.Scene, props: Props, gltf: GLTFLoad
       matrices.forEach((m, i) => im.setMatrixAt(i, tmp.multiplyMatrices(m, p.local)));
       im.castShadow = shadows; im.receiveShadow = true;
       im.computeBoundingSphere();
-      scene.add(im);
+      parent.add(im);
       onMaterial(p.material);
     }
   };
@@ -87,5 +87,4 @@ export async function loadProps(scene: THREE.Scene, props: Props, gltf: GLTFLoad
   instance(parts(kit.scene, 'lampadaire'), props.lamps.map((l) => at(l.x, l.z, 0, 1)), high);
   instance(parts(kit.scene, 'borne'), props.bollards.map((b) => at(b.x, b.z, 0, 1)), false);
   instance(parts(kit.scene, 'banc'), props.benches.map((b) => at(b.x, b.z, b.ry, 1)), high);
-  props.group.visible = false;
 }
