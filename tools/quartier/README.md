@@ -91,3 +91,22 @@ Feuilles : ambientCG LeafSet010 et LeafSet027 (CC0), composées en bouquets ;
 boulangerie (resize, meshopt, ETC1S en haute ; JPEG en basse) vers
 `public/quartier/arbres*.glb` et `mobilier*.glb`. Le moteur (`engine/props.ts`)
 les instancie aux places notées par `city.ts`.
+
+## Voitures, grue et chantier
+
+```bash
+blender -b --factory-startup -P tools/quartier/voitures.py -- --sortie /tmp/voitures_src.glb
+blender -b --factory-startup -P tools/quartier/chantier.py -- \
+  --textures ~/opt/dl/polyhaven/tex1k --sortie /tmp/chantier_src.glb
+```
+
+Voitures : quatre silhouettes (citadine, berline, break, utilitaire) et une
+roue, sans texture (`public/quartier/voitures.glb`, 70 Ko, meshopt seul). Les
+cotes sont reprises dans `engine/life.ts` (`CAR_TYPES`) : chaque voiture garde
+ses distances selon sa longueur (simulé dix minutes : aucun contact).
+
+Chantier : palissade, base vie, dalle et murs en cours, matériel, et une grue
+à tour en treillis dont la tête (`grue_tete`) tourne et la charge
+(`grue_charge`) se balance. Le crochet est haut : la charge passe au-dessus
+des toits les plus hauts (18,4 m), que la flèche survole. Compression comme le
+reste (textures 512 en haute, 256 en basse).

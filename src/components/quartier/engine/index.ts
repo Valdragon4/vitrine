@@ -386,6 +386,26 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   };
   loadProps(scene, city.props, loaders.gltf, quality, adoptMaterial, () => alive)
     .catch((err) => console.warn('Quartier : arbres et mobilier modélisés indisponibles, volumes simples gardés', err));
+  // chantier et grue : la tête de la grue tourne et la charge se balance, comme avant
+  loaders.gltf.loadAsync(quality === 'high' ? '/quartier/chantier.glb' : '/quartier/chantier-basse.glb').then((g) => {
+    if (!alive) return;
+    const root = g.scene;
+    const tete = root.children.find((c) => c.name.startsWith('grue_tete'));
+    const charge = tete?.children.find((c) => c.name.startsWith('grue_charge'));
+    if (!tete || !charge) throw new Error('grue incomplète');
+    root.position.set(29, 0, -8);
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.castShadow = true; m.receiveShadow = true;
+      (Array.isArray(m.material) ? m.material : [m.material]).forEach(adoptMaterial);
+    });
+    scene.add(root);
+    city.site.group.visible = false; city.site.crane.visible = false;
+    city.anim.jib = tete; city.anim.load = charge;
+  }).catch((err) => console.warn('Quartier : chantier modélisé indisponible, version simple gardée', err));
+  loaders.gltf.loadAsync('/quartier/voitures.glb').then((g) => { if (alive) life.adoptCars(g.scene); })
+    .catch((err) => console.warn('Quartier : voitures modélisées indisponibles, voitures simples gardées', err));
   loaders.gltf.loadAsync(MODELS.bakery[quality]).then((g) => {
     if (!alive) return;
     city.keys.adopt.bakery?.(g.scene, (m) => {

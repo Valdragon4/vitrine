@@ -24,7 +24,7 @@ export const PROP_MODELS = {
   kit: { high: '/quartier/mobilier.glb', low: '/quartier/mobilier-basse.glb' },
 } as const;
 
-type Part = { geometry: THREE.BufferGeometry; material: THREE.Material; local: THREE.Matrix4 };
+export type Part = { geometry: THREE.BufferGeometry; material: THREE.Material; local: THREE.Matrix4 };
 
 /**
  * Pièces (géométrie + matériau + transformation) de l'objet nommé. Les objets
@@ -34,7 +34,7 @@ type Part = { geometry: THREE.BufferGeometry; material: THREE.Material; local: T
  * qui écrêterait tout au-delà d'un mètre : elle entre dans la matrice de
  * chaque instance.
  */
-function parts(root: THREE.Object3D, name: string): Part[] {
+export function parts(root: THREE.Object3D, name: string): Part[] {
   let node = root.getObjectByName(name);
   if (!node) return [];
   // un objet à plusieurs matériaux devient un groupe de maillages ; si le nom désigne l'une

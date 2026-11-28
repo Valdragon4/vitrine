@@ -20,4 +20,4 @@ obligation d'attribution ; on les cite quand même.
 | `arbres*.glb` : écorce | Poly Haven, « Bark Brown 02 » | Rob Tuytel | CC0 |
 | `arbres*.glb`, `mobilier*.glb` : géométrie | modélisés par script (`tools/quartier/arbres.py`, `mobilier.py`) | — | — |
 | `ecrans/` | captures des vraies applications (Ordely, Akhilleus SMS, messagerie d'ALHPI) avec des données fictives ; notification d'Akoucou redessinée avec son icône | — | — |
-
+| `voitures.glb`, `chantier*.glb` : géométrie | modélisés par script (`tools/quartier/voitures.py`, `chantier.py`) ; matières du chantier : Poly Haven (Concrete Floor 02, Red Brick 03, Wood Cabinet Worn Long) | — | CC0 |

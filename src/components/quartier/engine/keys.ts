@@ -267,7 +267,8 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     finish(group, b);
     // le passant devant la baie : il marche vers le nord, s'arrête, lit sa notification
     const passer = person('#c6a64a', '#2c3e50');
-    passer.g.position.set(15.58, 0.06, 7.4); // contre la vitrine, hors des voies des passants passer.g.rotation.y = Math.PI; scene.add(passer.g);
+    // au milieu du trottoir intérieur, que les marcheurs laissent aux scènes
+    passer.g.position.set(16.3, 0.06, 7.4); passer.g.rotation.y = Math.PI; scene.add(passer.g);
     passer.armR.rotation.x = -1.1; passer.armR.rotation.z = 0.25;
     const ph = device(passer.g, 0.075, 0.155, 0.009, screens.coucou, 0.004);
     // tenu devant soi : écran tourné vers le visage, haut du téléphone incliné vers l'avant

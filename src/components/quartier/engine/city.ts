@@ -29,6 +29,8 @@ export interface City {
   fade: THREE.Material[];
   /** Arbres, lampadaires, bornes, bancs : où ils sont, et leur version procédurale (à masquer). */
   props: Props;
+  /** Chantier et grue procéduraux, masqués quand le modèle arrive. */
+  site: { group: THREE.Group; crane: THREE.Group };
   /** Matériaux par surface : les textures photographiques (`pbr.ts`) les remplacent à l'arrivée. */
   surfaces: SurfaceUsers;
   keys: Keys;
@@ -36,7 +38,7 @@ export interface City {
   racks: THREE.MeshStandardMaterial[];
   roomLights: THREE.PointLight[];
   anim: {
-    jet: THREE.Mesh; ripple: THREE.Mesh; jib: THREE.Group; load: THREE.Object3D;
+    jet: THREE.Mesh; ripple: THREE.Mesh; jib: THREE.Object3D; load: THREE.Object3D;
   };
   windowsLit: THREE.MeshStandardMaterial;
 }
@@ -330,15 +332,17 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   batch.box(PZ, M.stone, 0.14, 1.1, 1.8, 7.75, 0.7, -2.8);
 
   // ---------------------------------------------------------------- chantier
+  // procédural, en attendant le modèle (tools/quartier/chantier.py), qui le remplace
+  const siteBatch = new Batch(), siteGroup = new THREE.Group();
   const LT = place(29, 0, -8);
-  batch.box(LT, M.dirt, 9, 0.1, 9, 0, 0.05, 0, false);
+  siteBatch.box(LT, M.dirt, 9, 0.1, 9, 0, 0.05, 0, false);
   reserve(24.4, -12.6, 33.6, -3.4);
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    batch.box(LT, plain('#d8d4cc', { roughness: 0.6, metalness: 0.4 }), 2.2, 1.9, 0.04, Math.cos(a) * 4.35, 0.95, Math.sin(a) * 4.35, true, -a + Math.PI / 2);
+    siteBatch.box(LT, plain('#d8d4cc', { roughness: 0.6, metalness: 0.4 }), 2.2, 1.9, 0.04, Math.cos(a) * 4.35, 0.95, Math.sin(a) * 4.35, true, -a + Math.PI / 2);
   }
-  batch.box(LT, plain('#d6dbe0'), 4.8, 2.5, 2.3, -1.6, 1.25, 2.4);
-  for (let i = 0; i < 3; i++) batch.box(LT, M.wood, 3, 0.2, 1.1, 1.8, 0.2 + i * 0.22, 2.6, true, 0.1 * i);
+  siteBatch.box(LT, plain('#d6dbe0'), 4.8, 2.5, 2.3, -1.6, 1.25, 2.4);
+  for (let i = 0; i < 3; i++) siteBatch.box(LT, M.wood, 3, 0.2, 1.1, 1.8, 0.2 + i * 0.22, 2.6, true, 0.1 * i);
   const crane = new THREE.Group(); crane.position.set(31.4, 0, -10.2); scene.add(crane);
   const craneM = new THREE.MeshStandardMaterial({ color: '#e0b33a', roughness: 0.6, metalness: 0.3 });
   const cm = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
@@ -507,6 +511,8 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   // ---------------------------------------------------------------- fusion
   batch.flush(scene);
   propBatch.flush(props.group);
+  siteBatch.flush(siteGroup);
+  scene.add(siteGroup);
   scene.add(props.group);
   const instanced = (list: THREE.Matrix4[], mat: THREE.Material, cast = false) => {
     if (!list.length) return;
@@ -529,6 +535,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   return {
     fade,
     props,
+    site: { group: siteGroup, crane },
     surfaces,
     keys: keySet,
     cables: { curves, material: cableMat, plotMaterial },

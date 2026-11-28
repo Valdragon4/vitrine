@@ -1,6 +1,19 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Rnd } from './textures';
+import { parts, type Part } from './props';
+
+/**
+ * Silhouettes des voitures modélisées (tools/quartier/voitures.py) : longueur,
+ * largeur, empattement, rayon de roue. Chaque voiture tient ses distances
+ * selon SA longueur.
+ */
+export const CAR_TYPES = [
+  { name: 'citadine', L: 3.95, W: 1.72, wb: 2.5, r: 0.3 },
+  { name: 'berline', L: 4.62, W: 1.8, wb: 2.76, r: 0.32 },
+  { name: 'break', L: 4.72, W: 1.8, wb: 2.76, r: 0.32 },
+  { name: 'utilitaire', L: 4.3, W: 1.83, wb: 2.7, r: 0.32 },
+] as const;
 
 /**
  * Ce qui bouge : circulation, passants, oiseaux, fumée du fournil, nuages.
@@ -39,16 +52,20 @@ function loop(x0: number, z0: number, x1: number, z1: number, o: number): THREE.
 interface Route { c: THREE.CatmullRomCurve3; len: number; dir: 1 | -1 }
 
 /**
- * Trottoirs du tour du quartier : deux voies par trottoir, une par sens de
+ * Trottoirs extérieurs du tour du quartier : deux voies, une par sens de
  * marche, pour que les passants qui se croisent ne se traversent pas. Le
  * trottoir va de 3 à 4,5 m de l'axe de la rue ; `city.ts` s'en sert aussi pour
  * ne poser aucun lampadaire ni borne sur le chemin des passants.
+ *
+ * Les trottoirs intérieurs, devant les bâtiments qu'on visite, restent aux
+ * personnages des scènes (le passant du Coucou, qui s'arrête sur sa
+ * notification) : aucun marcheur ne les traverse ni ne frôle leurs vitrines.
  */
 export function walkways(): Route[] {
   const lane = (o: number, dir: 1 | -1): Route => { const c = loop(X0, Z0, X1, Z1, o); return { c, len: c.getLength(), dir }; };
-  return [lane(3.5, 1), lane(4.05, -1), lane(-3.5, -1), lane(-4.05, 1)];
+  return [lane(3.5, 1), lane(4.05, -1)];
 }
-interface Vehicle { id: number; r: Route; d: number; v: number; v0: number; half: number; pos: THREE.Vector3; head: THREE.Vector3; spin: number }
+interface Vehicle { id: number; r: Route; d: number; v: number; v0: number; half: number; pos: THREE.Vector3; head: THREE.Vector3; spin: number; type: number }
 
 export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture, chimney: THREE.Object3D, quality: 'high' | 'low') {
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
@@ -65,10 +82,14 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
   const vehicles: Vehicle[] = [];
   let id = 0;
   lanes.forEach((r) => {
-    for (let i = 0; i < perLane; i++) vehicles.push({ id: id++, r, d: (i / perLane) * r.len + rnd() * 4, v: 0, v0: 5.2 + rnd() * 1.6, half: 2.05, pos: V(0, 0, 0), head: V(0, 0, 1), spin: 0 });
+    for (let i = 0; i < perLane; i++) {
+      const type = [0, 1, 0, 2, 1, 3][id % 6];
+      vehicles.push({ id: id++, r, d: (i / perLane) * r.len + rnd() * 4, v: 0, v0: 5.2 + rnd() * 1.6, half: CAR_TYPES[type].L / 2, pos: V(0, 0, 0), head: V(0, 0, 1), spin: 0, type });
+    }
   });
   // voitures garées sur les traverses (x, z, cap), du côté droit de leur sens
   const parked: [number, number, number][] = [[-14, 2.1, Math.PI / 2], [-8.5, 2.1, Math.PI / 2], [8, -2.1, -Math.PI / 2], [-4.1, -9, 0], [0.1, 8.5, Math.PI]];
+  const parkedTypes = [2, 0, 3, 1, 0];
   const nCars = vehicles.length + parked.length;
   const paints = ['#9a1f1f', '#f2f2f0', '#1e2a38', '#6f7a80', '#d9d6cf', '#2f4a3a', '#14306a', '#c6a64a', '#202022'].map((c) => new THREE.Color(c));
   const W = 1.78, H = 0.72, L = 4.1;
@@ -97,7 +118,8 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     head: part(lampG, headM, nCars * 2, false),
     tail: part(lampG, tailM, nCars * 2, false),
   };
-  for (let i = 0; i < nCars; i++) { const c = pick(paints); C.body.setColorAt(i, c); C.roof.setColorAt(i, c); }
+  const carColors: THREE.Color[] = [];
+  for (let i = 0; i < nCars; i++) { const c = pick(paints); carColors.push(c); C.body.setColorAt(i, c); C.roof.setColorAt(i, c); }
   const local = {
     body: new THREE.Matrix4().makeTranslation(0, 0.32 + H / 2, 0),
     cabin: new THREE.Matrix4().makeTranslation(0, 1.28, -0.15),
@@ -145,12 +167,30 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
 
   const M = new THREE.Matrix4(), P = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = V(1, 1, 1), R = new THREE.Matrix4();
   const parkedPos = V(0, 0, 0);
+  // voitures modélisées (une fois chargées) : un jeu d'instances par silhouette et par pièce
+  let models: null | { byType: { part: Part; im: THREE.InstancedMesh }[][]; wheels: { part: Part; im: THREE.InstancedMesh }[]; slot: number[] } = null;
+  const FIX = new THREE.Matrix4().makeRotationY(-Math.PI / 2); // modèles : avant vers +x ; moteur : vers +z
+  const FLIP = new THREE.Matrix4().makeRotationY(Math.PI), SPIN = new THREE.Matrix4(), WP = new THREE.Matrix4(), WQ = new THREE.Matrix4();
   function drawVehicles() {
     const n = vehicles.length;
     [...vehicles, ...parked].forEach((o, i) => {
       if (i < n) { const v = o as Vehicle; place(v); Q.setFromAxisAngle(UP, Math.atan2(v.head.x, v.head.z)); M.compose(v.pos, Q, S1); }
       else { const [x, z, h] = o as [number, number, number]; Q.setFromAxisAngle(UP, h); M.compose(parkedPos.set(x, 0, z), Q, S1); }
       const spin = i < n ? (o as Vehicle).spin : 0;
+      if (models) {
+        const type = i < n ? (o as Vehicle).type : parkedTypes[i - n];
+        const t = CAR_TYPES[type], slot = models.slot[i];
+        WQ.multiplyMatrices(M, FIX);
+        for (const { part, im } of models.byType[type]) im.setMatrixAt(slot, P.multiplyMatrices(WQ, part.local));
+        SPIN.makeRotationZ(-spin);
+        [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([sx, sz], k) => {
+          WP.makeTranslation(sx * (t.W / 2 - 0.12), t.r, sz * t.wb / 2).premultiply(M);
+          if (sx < 0) WP.multiply(FLIP);
+          WP.multiply(FIX).multiply(SPIN);
+          for (const { part, im } of models!.wheels) im.setMatrixAt(i * 4 + k, P.multiplyMatrices(WP, part.local));
+        });
+        return;
+      }
       C.body.setMatrixAt(i, P.multiplyMatrices(M, local.body));
       C.cabin.setMatrixAt(i, P.multiplyMatrices(M, local.cabin));
       C.roof.setMatrixAt(i, P.multiplyMatrices(M, local.roof));
@@ -162,7 +202,36 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
       local.heads.forEach((h, k) => C.head.setMatrixAt(i * 2 + k, P.multiplyMatrices(M, h)));
       local.tails.forEach((h, k) => C.tail.setMatrixAt(i * 2 + k, P.multiplyMatrices(M, h)));
     });
+    if (models) {
+      models.byType.flat().concat(models.wheels).forEach(({ im }) => { im.instanceMatrix.needsUpdate = true; });
+      return;
+    }
     Object.values(C).forEach((im) => { im.instanceMatrix.needsUpdate = true; });
+  }
+  /** Remplace les voitures simples par les modèles (glTF de tools/quartier/voitures.py). */
+  function adoptCars(root: THREE.Object3D) {
+    const all = [...vehicles.map((v) => v.type), ...parkedTypes];
+    const counts = CAR_TYPES.map((_, k) => all.filter((t) => t === k).length);
+    const used = CAR_TYPES.map(() => 0);
+    const slot = all.map((t) => used[t]++);
+    const mk = (p: Part, count: number) => {
+      const im = new THREE.InstancedMesh(p.geometry, p.material, count);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false;
+      scene.add(im);
+      return { part: p, im };
+    };
+    const byType = CAR_TYPES.map((t, k) => parts(root, 'voiture_' + t.name).map((p) => {
+      const e = mk(p, counts[k]);
+      // peinture blanche dans le modèle : chaque voiture garde sa couleur
+      if (p.material.name.startsWith('peinture')) all.forEach((tt, i) => { if (tt === k) e.im.setColorAt(slot[i], carColors[i]); });
+      return e;
+    }));
+    const wheels = parts(root, 'roue').map((p) => mk(p, all.length * 4));
+    if (!byType.every((l) => l.length) || !wheels.length) throw new Error('modèles de voitures incomplets');
+    models = { byType, wheels, slot };
+    Object.values(C).forEach((im) => { im.visible = false; });
+    drawVehicles();
   }
 
   // ---------------------------------------------------------------- passants, instanciés
@@ -275,5 +344,5 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     }
     for (const c of clouds) { c.s.position.x += c.v * dt; if (c.s.position.x > 480) c.s.position.x = -480; }
   }
-  return { update };
+  return { update, adoptCars };
 }
