@@ -22,6 +22,12 @@ import { plateTexture, type Rnd, type Surface, type Textures } from './textures'
  */
 
 export const XS = [-24, -2, 20];
+/**
+ * Trottoirs que la caméra longe à hauteur d'homme (voir `path.ts`) : pas de store de boutique
+ * au-dessus, elle le traverserait (rue du Four, côté nord, avant d'entrer dans la boulangerie).
+ */
+const CAMERA_WALKS: [number, number, number, number][] = [[-30, -10, 18, 21.5]];
+const underCamera = (x: number, z: number) => CAMERA_WALKS.some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
 export const ZS = [-16, 0, 16];
 export const DISTRICT = { w: 86, d: 78 };
 
@@ -210,8 +216,9 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
       const sw = Math.min(w - 0.8, 4.6);
       batch.box(H, pick(shopColors), sw + 0.3, 2.6, 0.14, 0, 1.4, front + 0.07);
       batch.box(H, M.glassShop, sw - 0.3, 1.9, 0.05, 0, 1.25, front + 0.15, false);
-      const awn = pick(fabric);
-      batch.add(boxUV(sw + 0.2, 0.05, 1.05), awn, relE(0, 2.6, front + 0.52, 0.42, 1, 1, 1));
+      const awn = pick(fabric); // tiré même sans store : la suite du hasard de la ville ne bouge pas
+      const at = new THREE.Vector3(0, 2.6, front + 0.52).applyMatrix4(H);
+      if (!underCamera(at.x, at.z)) batch.add(boxUV(sw + 0.2, 0.05, 1.05), awn, relE(0, 2.6, front + 0.52, 0.42, 1, 1, 1));
     } else {
       const dx = (rnd() - 0.5) * (w - 2);
       batch.box(H, M.stone, 1.5, 2.6, 0.1, dx, 1.3, front + 0.05);
@@ -357,10 +364,11 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   const lotSign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.85), new THREE.MeshBasicMaterial({ map: plateTexture('Votre projet ?', '#0f3a2e'), transparent: true, side: THREE.DoubleSide, toneMapped: false }));
   lotSign.position.set(24.2, 2.3, -8); lotSign.rotation.y = -Math.PI / 2; scene.add(lotSign);
 
-  // arrêt de bus, rue du Four : un poteau au bord du trottoir (un abri barrerait le passage)
-  batch.add(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 8), M.iron, place(-17, 1.4, 19.1));
+  // arrêt de bus, rue du Four : un poteau au bord du trottoir de la boulangerie (un abri barrerait
+  // le passage). Côté nord, il était sur le trajet de la caméra, qui le traversait vers s = 1,9.
+  batch.add(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 8), M.iron, place(-17, 1.4, 12.8));
   const busSign = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: plateTexture('BUS', '#13306f', 320, 160, 96), transparent: true, side: THREE.DoubleSide, toneMapped: false }));
-  busSign.position.set(-17, 2.55, 19.1); busSign.rotation.y = Math.PI / 2; scene.add(busSign);
+  busSign.position.set(-17, 2.55, 12.8); busSign.rotation.y = Math.PI / 2; scene.add(busSign);
 
   // ---------------------------------------------------------------- remplissage
   const LX = W / 2 - 1.5, LZ = D / 2 - 1.5;
@@ -432,7 +440,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
     for (let u = s.a + 1; u <= s.b - 1; u += 6) {
       const v = s.c + side * 3.06;
       const [x, z] = s.axis === 'x' ? [u, v] : [v, u];
-      if (nearCross(x, z) || nearKey(x, z) || (Math.abs(x + 17) < 2.5 && Math.abs(z - 20) < 1.5)) continue;
+      if (nearCross(x, z) || nearKey(x, z) || (Math.abs(x + 17) < 2.5 && Math.abs(z - 12.8) < 1.5)) continue;
       if (!(Math.round(u / 6) % 2) && clearOfWalk(x, z, 0.4)) lamp(x, z);
     }
   }));
