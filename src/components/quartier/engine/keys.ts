@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Batch, boxUV, gableRoof, place } from './build';
 import { KEYS, type Footprint, type KeyName } from './layout';
-import { coucouPhone, darkScreen, ordelyTablet, projection, smsPhone, type Screen } from './screens';
+import { akhDesktop, alhpiDesktop, alhpiPhone, coucouPhone, darkScreen, ordelyTablet, projection, type Screen } from './screens';
 import { plateTexture, stripeTexture, type Rnd, type Surface, type Textures } from './textures';
 
 /**
@@ -37,7 +37,7 @@ export interface Timers { order: number; coucou: number; gym: number; tv: number
 
 export interface Keys {
   buildings: Record<KeyName, KeyBuilding>;
-  focus: { tablet: Focus; passer: Focus; tv: Focus; film: Focus; phone: Focus };
+  focus: { tablet: Focus; passer: Focus; tv: Focus; film: Focus; akh: Focus; alhpi: Focus; alhpiPhone: Focus };
   update(s: number, time: number, dt: number, timers: Timers): void;
   /** Remplace l'enveloppe procédurale d'un bâtiment par un modèle (glTF), en gardant ce qui vit. */
   adopt: Partial<Record<KeyName, (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => void>>;
@@ -151,7 +151,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
 
   const screens = {
     ordely: ordelyTablet(), coucou: coucouPhone('Léa'), coucouMini: coucouPhone('Martine'),
-    sms: smsPhone(), smsMini: darkScreen(), film: projection(),
+    akh: akhDesktop(), alhpi: alhpiDesktop(), alhpiPhone: alhpiPhone(), smsMini: darkScreen(), film: projection(),
   };
 
   // ================================================================ boulangerie
@@ -267,7 +267,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     finish(group, b);
     // le passant devant la baie : il marche vers le nord, s'arrête, lit sa notification
     const passer = person('#c6a64a', '#2c3e50');
-    passer.g.position.set(16.3, 0.06, 7.4); passer.g.rotation.y = Math.PI; scene.add(passer.g);
+    passer.g.position.set(15.58, 0.06, 7.4); // contre la vitrine, hors des voies des passants passer.g.rotation.y = Math.PI; scene.add(passer.g);
     passer.armR.rotation.x = -1.1; passer.armR.rotation.z = 0.25;
     const ph = device(passer.g, 0.075, 0.155, 0.009, screens.coucou, 0.004);
     // tenu devant soi : écran tourné vers le visage, haut du téléphone incliné vers l'avant
@@ -401,30 +401,45 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     b.box(ID, M.stone, 2.4, 0.16, 0.6, 0, 0.08, d / 2 + 0.3);
     b.box(ID, solid('#b08a5a', { roughness: 1 }), 0.8, 0.7, 0.04, 1.28, 1.55, d / 2 + 0.02, false);
     sign(group, 'Maison des associations', '#3e5a6e', 2.8, 0, 3.0, d / 2 + 0.04, 1024, 64);
-    // salle de réunion : table, pupitre de téléphones, ordinateur et sa bénévole
+    // Deux associations dans la même maison, la même messagerie :
+    //   la grande table : Akhilleus, sur l'ordinateur de bureau, et les téléphones du club qui envoient ;
+    //   le bureau contre le mur est : ALHPI, sur un portable et un téléphone ouverts sur la même conversation.
     b.box(ID, woodDark, 3.0, 0.06, 1.3, 0, 0.83, -0.45);
     [[-1.4, -1.0], [1.4, -1.0], [-1.4, 0.1], [1.4, 0.1]].forEach(([x, z]) => b.box(ID, M.iron, 0.06, 0.8, 0.06, x, 0.4, z, false));
-    [[-1.9, -0.45], [1.9, -0.45], [0.3, -1.6]].forEach(([x, z]) => { b.box(ID, woodDark, 0.45, 0.05, 0.45, x, 0.46, z); b.box(ID, woodDark, 0.45, 0.5, 0.05, x, 0.72, z - 0.2); });
+    [[-1.9, -0.45], [0.3, -1.6]].forEach(([x, z]) => { b.box(ID, woodDark, 0.45, 0.05, 0.45, x, 0.46, z); b.box(ID, woodDark, 0.45, 0.5, 0.05, x, 0.72, z - 0.2); });
     b.box(ID, solid('#c9a88a', { roughness: 1 }), 2.4, 1.4, 0.05, 0, 1.9, -d / 2 + t + 0.03, false);
-    b.box(ID, woodDark, 0.4, 2.0, 1.4, w / 2 - t - 0.25, 1.0, -1.6);
+    b.box(ID, woodDark, 1.4, 2.0, 0.4, -w / 2 + t + 0.9, 1.0, -d / 2 + t + 0.25);
+    // téléphones du club sur leur pupitre : ils émettent les SMS d'Akhilleus (écrans éteints : on n'invente pas leur interface)
     b.box(ID, dark, 0.8, 0.05, 0.13, 0.68, 0.885, 0.04, false);
-    const phones = [0.45, 0.68, 0.91].map((x, i) => {
-      const p = device(group, 0.075, 0.155, 0.009, i === 1 ? screens.sms : screens.smsMini, 0.004);
-      p.g.position.set(x, 0.97, 0.06); p.g.rotation.x = -0.35;
-      return p;
-    });
-    b.box(ID, solid('#2a2d31', { roughness: 0.4, metalness: 0.5 }), 0.34, 0.02, 0.24, -0.7, 0.87, -0.35, false);
-    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.23, 0.012), solid('#2a2d31', { roughness: 0.4, metalness: 0.5 }));
-    lid.position.set(-0.7, 0.99, -0.24); lid.rotation.x = -0.25; group.add(lid);
-    const lidScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.31, 0.2), new THREE.MeshBasicMaterial({ color: '#dfe8f5', toneMapped: false }));
-    lidScreen.position.z = -0.007; lidScreen.rotation.y = Math.PI; lid.add(lidScreen);
+    [0.45, 0.68, 0.91].forEach((x) => { const p = device(group, 0.075, 0.155, 0.009, screens.smsMini, 0.004); p.g.position.set(x, 0.97, 0.06); p.g.rotation.x = -0.35; });
+    // ordinateur de bureau d'Akhilleus : écran 16:10 tourné vers la porte, clavier devant
+    const plast = solid('#1c1e21', { roughness: 0.45, metalness: 0.2 });
+    b.box(ID, plast, 0.2, 0.02, 0.16, -0.6, 0.87, -0.78, false);
+    b.box(ID, plast, 0.05, 0.22, 0.04, -0.6, 0.97, -0.8, false);
+    b.box(ID, plast, 0.46, 0.02, 0.15, -0.6, 0.87, -0.35, false);
+    const monitor = new THREE.Group(); monitor.position.set(-0.6, 1.24, -0.76); monitor.rotation.x = -0.08; group.add(monitor);
+    mesh(monitor, new THREE.BoxGeometry(0.6, 0.39, 0.03), plast, 0, 0, 0);
+    const akhScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.576, 0.36), screens.akh.material); akhScreen.position.z = 0.0155; monitor.add(akhScreen);
     const volunteer = person('#6b4a6b', '#1f2a38', true);
-    volunteer.g.position.set(-0.7, 0.06, -1.2); group.add(volunteer.g);
+    volunteer.g.position.set(-1.25, 0.06, -0.25); volunteer.g.rotation.y = 0.9; group.add(volunteer.g);
     volunteer.armL.rotation.x = volunteer.armR.rotation.x = -1.2;
+    // bureau d'ALHPI, contre le mur est : portable et téléphone tournés vers la pièce
+    const dx = w / 2 - t - 0.4;
+    b.box(ID, woodDark, 0.75, 0.04, 1.6, dx, 0.74, 0.8);
+    [[-0.3, 0.1], [0.3, 0.1], [-0.3, 1.5], [0.3, 1.5]].forEach(([x, z]) => b.box(ID, M.iron, 0.04, 0.72, 0.04, dx + x, 0.36, z, false));
+    b.box(ID, woodDark, 0.45, 0.05, 0.45, dx - 0.65, 0.46, 0.9); b.box(ID, woodDark, 0.05, 0.5, 0.45, dx - 0.87, 0.72, 0.9);
+    b.box(ID, plast, 0.24, 0.018, 0.36, dx + 0.02, 0.769, 0.95, false);
+    const laptop = new THREE.Group(); laptop.position.set(dx + 0.14, 0.775, 0.95); laptop.rotation.set(0, -Math.PI / 2, 0); group.add(laptop);
+    const lidG = new THREE.Group(); lidG.rotation.x = -0.28; laptop.add(lidG);
+    mesh(lidG, new THREE.BoxGeometry(0.36, 0.235, 0.01), plast, 0, 0.118, 0);
+    const alhpiScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.336, 0.21), screens.alhpi.material); alhpiScreen.position.set(0, 0.118, 0.0055); lidG.add(alhpiScreen);
+    b.box(ID, plast, 0.06, 0.03, 0.05, dx - 0.02, 0.775, 0.6, false);
+    const phoneB = device(group, 0.075, 0.155, 0.009, screens.alhpiPhone, 0.004);
+    phoneB.g.position.set(dx - 0.02, 0.85, 0.6); phoneB.g.rotation.set(-0.45, -Math.PI / 2, 0, 'YXZ');
     finish(group, b);
     return {
       kb: { group, chimney: group, x: K.x, z: K.z, light: world(group, 0, 2.9, 0.4), tag: world(group, 0, H + 3.4, 0) },
-      phone: focusOf(phones[1].screen, 0.145), volunteer,
+      akh: focusOf(akhScreen, 0.36), alhpi: focusOf(alhpiScreen, 0.21), alhpiPhone: focusOf(phoneB.screen, 0.145), volunteer,
     };
   })();
 
@@ -435,7 +450,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
   return {
     buildings: { bakery: bakery.kb, sport: sport.kb, cinema: cinema.kb, asso: asso.kb },
     adopt: { bakery: bakery.adopt },
-    focus: { tablet: bakery.tablet, passer: sport.passerFocus, tv: cinema.tv, film: cinema.film, phone: asso.phone },
+    focus: { tablet: bakery.tablet, passer: sport.passerFocus, tv: cinema.tv, film: cinema.film, akh: asso.akh, alhpi: asso.alhpi, alhpiPhone: asso.alhpiPhone },
     update(s, time, dt, T) {
       bakery.baker.g.rotation.y = Math.sin(time * 0.7) * 0.6;
       bakery.baker.armR.rotation.x = -0.6 - Math.abs(Math.sin(time * 1.3)) * 0.4;
@@ -470,7 +485,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
       if (s > 1.7 && s < 3.0) screens.ordely.draw(T.order, time);
       if (s > 2.9 && s < 4.0) { screens.coucou.draw(T.coucou, time); screens.coucouMini.draw(T.gym, time); }
       if (s > 3.9 && s < 5.0) screens.film.draw(T.film, time);
-      if (s > 4.9 && s < 6.0) screens.sms.draw(T.sms, time);
+      if (s > 4.9 && s < 6.0) screens.akh.draw(T.sms, time);
     },
   };
 }

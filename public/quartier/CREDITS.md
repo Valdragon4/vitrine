@@ -15,3 +15,9 @@ obligation d'attribution ; on les cite quand même.
 | `boulangerie*.glb` : géométrie, pains, store | modélisés par script (`tools/quartier/boulangerie.py`) | — | — |
 | `basis/` | transcodeur Basis Universal, copié de `three/examples/jsm/libs/basis` | Binomial, Khronos | Apache-2.0 |
 | `ecran-vagabond-site.jpg` | capture de la préproduction du site de l'Ecran Vagabond du Trièves, avec son accord à obtenir avant publication | — | — |
+| `pbr/` : enduit, brique, pierre, tuiles, ardoise, tôle, enrobé, dalles, pavés, herbe, béton, bois | Poly Haven : Painted Plaster Wall, Red Brick 03, White Sandstone Blocks 02, Clay Roof Tiles 02, Roof Slates 02, Metal Plate, Asphalt 02, Concrete Pavement, Cobblestone Floor 04, Leafy Grass, Concrete Floor 02, Wood Cabinet Worn Long | auteurs Poly Haven | CC0 |
+| `arbres*.glb` : feuilles | ambientCG, LeafSet010 et LeafSet027 | ambientCG (Lennart Demes) | CC0 |
+| `arbres*.glb` : écorce | Poly Haven, « Bark Brown 02 » | Rob Tuytel | CC0 |
+| `arbres*.glb`, `mobilier*.glb` : géométrie | modélisés par script (`tools/quartier/arbres.py`, `mobilier.py`) | — | — |
+| `ecrans/` | captures des vraies applications (Ordely, Akhilleus SMS, messagerie d'ALHPI) avec des données fictives ; notification d'Akoucou redessinée avec son icône | — | — |
+

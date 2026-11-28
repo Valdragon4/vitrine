@@ -4,7 +4,8 @@ import * as THREE from 'three';
  * Écrans des appareils qu'on approche. Ce sont les VRAIS logiciels, jamais
  * des interfaces réinventées :
  *   - tablette de la boulangerie : captures de la page Commandes d'Ordely ;
- *   - téléphone de l'association : captures d'Akhilleus SMS (écrire, suivi) ;
+ *   - maison des associations : Akhilleus SMS en version bureau (écrire,
+ *     suivi), et la messagerie d'ALHPI sur ordinateur et téléphone ;
  *   - téléphones du Coucou : la notification que pousse le planificateur
  *     d'Akoucou (titre, texte, icône du code), dans l'habillage d'Android.
  * Les captures (public/quartier/ecrans/) sont faites sur les vraies
@@ -36,7 +37,7 @@ function makeScreen(w: number, h: number, paint: (g: CanvasRenderingContext2D, t
   texture.anisotropy = 4;
   // Un écran émet sa propre lumière ; légèrement sous 1 pour que l'éclat
   // (seuil 0,93) ne le transforme pas en halo illisible.
-  const material = new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color(0.86, 0.86, 0.86), toneMapped: false });
+  const material = new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color(1, 1, 1), toneMapped: false });
   const screen = { texture, material, draw(t: number, time: number) { paint(g, t, time); texture.needsUpdate = true; } };
   screen.draw(0, 0);
   return screen;
@@ -139,11 +140,19 @@ export function coucouPhone(first = 'Léa'): Screen {
   });
 }
 
-// ---------------------------------------------------------------- Akhilleus SMS, le téléphone de l'association
-/** Écrire le rappel au groupe, puis le suivi de l'envoi : en cours, puis terminé. */
-export function smsPhone(): Screen {
-  return captures(540, 1168, ['/quartier/ecrans/akh-ecrire.jpg', '/quartier/ecrans/akh-suivi-encours.jpg', '/quartier/ecrans/akh-suivi-termine.jpg'],
-    (t) => ease((t - 0.7) / 0.3) + ease((t - 3.6) / 0.4));
+// ---------------------------------------------------------------- la messagerie SMS, dans la maison des associations
+/** Akhilleus, version bureau : écrire le rappel au groupe, puis le suivi de l'envoi (en cours, puis terminé). */
+export function akhDesktop(): Screen {
+  return captures(1024, 640, ['/quartier/ecrans/akh-bureau-ecrire.jpg', '/quartier/ecrans/akh-bureau-suivi-encours.jpg', '/quartier/ecrans/akh-bureau-suivi-termine.jpg'],
+    (t) => ease((t - 0.9) / 0.3) + ease((t - 3.8) / 0.4));
+}
+/** ALHPI, sur l'ordinateur : la liste des conversations et le fil ouvert. */
+export function alhpiDesktop(): Screen {
+  return captures(1024, 640, ['/quartier/ecrans/alhpi-bureau.jpg'], () => 0);
+}
+/** ALHPI, sur le téléphone : la même conversation. */
+export function alhpiPhone(): Screen {
+  return captures(540, 1168, ['/quartier/ecrans/alhpi-telephone.jpg'], () => 0);
 }
 
 /** Écran éteint (téléphones du pupitre : on ne montre pas d'interface qu'on n'a pas). */

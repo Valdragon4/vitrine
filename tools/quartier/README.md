@@ -68,3 +68,26 @@ Les écrans de la tablette (Ordely) et du téléphone de l'association
 fictives (`public/quartier/ecrans/`). La notification d'Akoucou reprend le
 titre, le texte et l'icône du vrai planificateur. Les scripts de capture
 vivent hors de ce dépôt public, sur valdragon2 (`~/quartier-captures/`).
+
+## Matières de toute la ville
+
+`tools/quartier/pbr.sh` fabrique, depuis les sources 1k de Poly Haven
+(`~/opt/dl/polyhaven/tex1k`, MD5 vérifiées), la bibliothèque partagée :
+`public/quartier/pbr/*.ktx2` (haute, 2,9 Mo) et `public/quartier/pbr/basse/*.jpg`
+(basse, 1,1 Mo). Le moteur (`engine/pbr.ts`) les pose sur les matériaux déjà
+en place, surface par surface, sans reconstruire la ville.
+
+## Arbres et mobilier
+
+```bash
+blender -b --factory-startup -P tools/quartier/arbres.py -- \
+  --feuilles ~/opt/dl/ambientcg --ecorce ~/opt/dl/polyhaven/tex1k --sortie /tmp/arbres_src.glb
+blender -b --factory-startup -P tools/quartier/mobilier.py -- \
+  --bois ~/opt/dl/polyhaven/tex1k --sortie /tmp/mobilier_src.glb
+```
+
+Feuilles : ambientCG LeafSet010 et LeafSet027 (CC0), composées en bouquets ;
+écorce : Poly Haven bark_brown_02 (CC0). Compression comme pour la
+boulangerie (resize, meshopt, ETC1S en haute ; JPEG en basse) vers
+`public/quartier/arbres*.glb` et `mobilier*.glb`. Le moteur (`engine/props.ts`)
+les instancie aux places notées par `city.ts`.

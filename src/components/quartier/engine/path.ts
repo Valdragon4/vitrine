@@ -23,14 +23,14 @@ export interface Key { at: number; p: THREE.Vector3; l: THREE.Vector3; hold?: nu
 export const CH = { open: 0, overview: 1, bakery: 2, sport: 3, cinema: 4, asso: 5, hosting: 6, plot: 7 } as const;
 
 /** Déclencheurs des scènes : quand le défilement passe ce point, le chronomètre de la scène démarre. */
-export const TRIGGERS: Record<keyof Timers, number> = { order: 2.3, coucou: 3.3, gym: 3.5, tv: 4.33, film: 4.56, sms: 5.28 };
+export const TRIGGERS: Record<keyof Timers, number> = { order: 2.3, coucou: 3.3, gym: 3.5, tv: 4.33, film: 4.56, sms: 5.24 };
 
 /** Bandes de défilement où l'on est dans une pièce (lumière intérieure) ; `DARK` = salle obscure. */
 export const INSIDE = {
   bakery: [2.08, 2.18, 2.66, 2.76],
   sport: [3.48, 3.56, 3.74, 3.82],
   cinema: [4.18, 4.26, 4.80, 4.88],
-  asso: [5.12, 5.2, 5.64, 5.74],
+  asso: [5.12, 5.2, 5.72, 5.8],
 } as const;
 export const DARK = [4.48, 4.58, 4.76, 4.84] as const;
 /** Sous la place : la terre devient transparente. */
@@ -56,7 +56,8 @@ export function makePath(keys: Keys): Key[] {
   return [
     // ouverture et vue d'ensemble
     { at: 0, p: V(128, 74, 146), l: V(-26, 0, 4), hold: 0.25 },
-    { at: 1.0, p: V(-92, 58, 86), l: V(0, 0, -4), hold: 0.4 },
+    // vue d'ensemble : le quartier se décale à côté du texte (focus), les épingles s'y lisent
+    { at: 1.0, p: V(-80, 52, 76), l: V(0, 0, -4), hold: 0.4, focus: 0.8 },
     // rue du Four : on descend au ras du trottoir, on entre dans la boulangerie
     { at: 1.72, p: V(-26.4, 3.6, 15.4), l: V(40, 3.5, 16) },
     { at: 1.9, p: V(-14, 2.4, 19.7), l: toWorld(B, 1.0, 1.8, 3.1) },
@@ -88,10 +89,14 @@ export function makePath(keys: Keys): Key[] {
     // maison des associations : un SMS part vers les adhérents
     { at: 5.02, p: V(1.5, 2.4, -12.5), l: toWorld(A, 0, 1.6, 3.1) },
     { at: 5.1, p: toWorld(A, 0, 1.7, 4.4), l: toWorld(A, 0, 1.4, 0), stop: true },
-    { at: 5.19, p: toWorld(A, 0, 1.6, 2.7), l: toWorld(A, 0.6, 1.0, 0.3), fov: 50 },
-    closeUp(F.phone, 5.28, 0.32, 40),
-    { at: 5.7, p: toWorld(A, 0, 1.6, 2.4), l: toWorld(A, 0, 1.6, 7), fov: 50 },
-    { at: 5.8, p: toWorld(A, 0, 3.8, 6.9), l: V(-12, 0, -25) },
+    { at: 5.17, p: toWorld(A, 0, 1.6, 2.7), l: toWorld(A, -0.6, 1.2, -0.7), fov: 50 },
+    // Akhilleus, à l'ordinateur de la grande table
+    closeUp(F.akh, 5.24, 0.15, 40, 0, 0.55),
+    // ALHPI, au bureau contre le mur : le portable, puis le téléphone, sur la même conversation
+    closeUp(F.alhpi, 5.46, 0.09, 40, 0, 0.55),
+    closeUp(F.alhpiPhone, 5.61, 0.07, 40, 0, 0.6),
+    { at: 5.74, p: toWorld(A, 0, 1.6, 2.4), l: toWorld(A, 0, 1.6, 7), fov: 50 },
+    { at: 5.82, p: toWorld(A, 0, 3.8, 6.9), l: V(-12, 0, -25) },
     // sous la place, puis le chantier
     { at: 5.94, p: V(-6, 4, -20), l: V(-12, -3, -25) },
     { at: 6.1, p: V(-3, -4.3, -15.5), l: V(-12, -6.2, -27.5), hold: 0.38 },

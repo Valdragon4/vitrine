@@ -30,7 +30,7 @@ export const CHAPTERS: Chapter[] = [
   {
     where: "Vue d'ensemble",
     side: 'left',
-    client: { kicker: "Vu d'en haut", title: 'Quatre voisins, quatre logiciels.', text: "Une boulangerie, une maison sport-santé, un cinéma itinérant, une association. Chacun utilise un outil que j'ai construit pour lui. Touchez un bâtiment pour y aller directement, ou suivez la rue." },
+    client: { kicker: "Vu d'en haut", title: 'Quatre voisins, quatre logiciels.', text: "Une boulangerie, une maison sport-santé, un cinéma itinérant, des associations. Chacun utilise un outil que j'ai construit pour lui. Touchez un bâtiment pour y aller directement, ou suivez la rue." },
     tech: { kicker: 'Vu aux rayons X', title: 'Quatre réalisations, hébergées où le client le veut.', text: "Sous les rues, les bâtiments sont reliés à la salle des machines enterrée sous la place, ou à leur propre serveur. Les impulsions qui circulent, ce sont les requêtes en cours.", facts: ['3 produits en service', '10 chaînes CI/CD'] },
   },
   {
@@ -54,8 +54,8 @@ export const CHAPTERS: Chapter[] = [
   {
     where: 'Maison des associations',
     side: 'left',
-    client: { kicker: 'Rue des Associations · la maison des associations', title: "Prévenir tout le monde, depuis les téléphones de l'association.", text: "Plus besoin du portable personnel d'un bénévole. On écrit à quinze personnes ou à 1 200 adhérents depuis l'ordinateur ; ce sont les téléphones de l'association qui envoient, et les réponses reviennent au même endroit.", facts: ['~1 200 adhérents visés'] },
-    tech: { kicker: 'Messagerie SMS', title: "Un moteur d'envoi qui ne dépend pas de la page ouverte.", text: 'Les envois sont répartis entre plusieurs téléphones Android de la structure, avec un débit maîtrisé pour les grosses campagnes et une reprise sur incident.', facts: ['Next.js', 'PostgreSQL', 'Android'] },
+    client: { kicker: 'Rue des Associations · la maison des associations', title: 'Deux associations, une même messagerie.', text: "Plus besoin du portable personnel d'un bénévole. À l'ordinateur, Akhilleus écrit à un groupe ou à ses 1 200 adhérents, et ce sont les téléphones du club qui envoient. Au bureau d'à côté, ALHPI échange avec chacun depuis l'ordinateur ou le téléphone : les réponses reviennent au même endroit.", facts: ['Akhilleus · ~1 200 adhérents', 'ALHPI · sur son propre serveur'] },
+    tech: { kicker: 'Messagerie SMS', title: "Un moteur d'envoi, deux installations.", text: "Chez Akhilleus, je l'héberge ; chez ALHPI, elle tourne sur le serveur de l'association, qui l'administre. Les envois sont répartis entre les téléphones Android de la structure, avec un débit maîtrisé pour les grosses campagnes et une reprise sur incident.", facts: ['Next.js', 'PostgreSQL', 'Android'] },
   },
   {
     where: 'Sous la place du Marché',

@@ -58,7 +58,7 @@ function FaceBlock({ face, visible, hero }: { face: Face; visible: boolean; hero
  * demandent davantage (arriver, entrer, regarder l'écran, ressortir). Le
  * trajet (`engine/path.ts`) est exprimé en chapitres, pas en pixels.
  */
-const HEIGHTS = ['h-[170vh]', 'h-[260vh]', 'h-[340vh]', 'h-[340vh]', 'h-[360vh]', 'h-[340vh]', 'h-[280vh]', 'h-[200vh]'];
+const HEIGHTS = ['h-[170vh]', 'h-[260vh]', 'h-[340vh]', 'h-[340vh]', 'h-[360vh]', 'h-[420vh]', 'h-[280vh]', 'h-[200vh]'];
 
 export default function Quartier() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -141,10 +141,14 @@ export default function Quartier() {
             type="button"
             tabIndex={-1}
             onClick={() => goTo(t.go)}
-            className={`absolute left-0 top-0 whitespace-nowrap rounded-md px-3 py-1.5 text-left text-sm font-semibold text-ink-950 opacity-0 shadow-lg transition-colors ${tech ? 'bg-signal-400' : 'bg-signal-500'}`}
+            className={`absolute left-0 top-0 whitespace-nowrap rounded-md px-2.5 py-1 text-left text-[13px] font-semibold leading-tight text-ink-950 opacity-0 shadow-lg transition-colors ${tech ? 'bg-signal-400' : 'bg-signal-500'}`}
           >
             {tech ? t.tech : t.client}
-            <small className="hidden sm:block text-xs font-medium text-ink-700">{t.sub}</small>
+            <small className="hidden sm:block text-[11px] font-medium text-ink-700">{t.sub}</small>
+            {/* épingle : une tige jusqu'au bâtiment, un point dessus ; le moteur règle sa hauteur (--lift)
+                pour que les étiquettes de bâtiments voisins ne se recouvrent pas */}
+            <span aria-hidden className="pointer-events-none absolute left-1/2 top-full w-px -translate-x-1/2 bg-white/85" style={{ height: 'var(--lift, 14px)' }} />
+            <span aria-hidden className="pointer-events-none absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full border-2 border-white bg-signal-500 shadow" style={{ top: 'calc(100% + var(--lift, 14px) - 5px)' }} />
           </button>
         ))}
       </div>

@@ -6,6 +6,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { makeLoaders, MODELS, SKY, skyRotation } from './assets';
+import { applyPbr } from './pbr';
+import { loadProps } from './props';
 import { buildCity } from './city';
 import { buildLife } from './life';
 import { makeTextures } from './textures';
@@ -337,25 +339,53 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     const rp = (time * 0.6) % 1; a.ripple.scale.setScalar(0.5 + rp * 3); (a.ripple.material as THREE.MeshStandardMaterial).opacity = 0.6 * (1 - rp);
     a.jib.rotation.y = Math.sin(time * 0.12) * 1.3; a.load.rotation.y = Math.sin(time * 0.8) * 0.15;
 
-    // étiquettes, en vue d'ensemble
+    // étiquettes, en vue d'ensemble : des épingles. Chacune monte au-dessus de son bâtiment
+    // juste assez pour ne pas recouvrir celles déjà posées (des plus basses à l'écran aux plus hautes).
     const show = band(s, [0.6, 0.95, 1.4, 1.7]);
-    for (const t of tags) {
-      proj.copy(anchors[t.at]).project(camera);
-      const x = (proj.x + 1) / 2 * viewW, y = (1 - proj.y) / 2 * viewH;
-      let o = proj.z < 1 ? show : 0;
-      if (t.at === 'server') o *= see;
-      t.el.style.opacity = o.toFixed(2);
-      t.el.style.pointerEvents = o > 0.5 ? 'auto' : 'none';
-      t.el.tabIndex = o > 0.5 ? 0 : -1;
-      t.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+    if (show > 0) {
+      const items = tags.map((t) => {
+        proj.copy(anchors[t.at]).project(camera);
+        let o = proj.z < 1 ? show : 0;
+        if (t.at === 'server') o *= see;
+        return { t, x: (proj.x + 1) / 2 * viewW, y: (1 - proj.y) / 2 * viewH, o, w: t.el.offsetWidth, h: t.el.offsetHeight };
+      }).sort((a, b) => b.y - a.y);
+      const placed: [number, number, number, number][] = [];
+      for (const it of items) {
+        let lift = 14;
+        if (it.o > 0.05) {
+          const hit = () => placed.some(([x0, x1, y0, y1]) => it.x + it.w / 2 + 6 > x0 && it.x - it.w / 2 - 6 < x1 && it.y - lift > y0 - 6 && it.y - lift - it.h < y1 + 6);
+          while (hit() && lift < 400) lift += 6;
+          placed.push([it.x - it.w / 2, it.x + it.w / 2, it.y - lift - it.h, it.y - lift]);
+        }
+        const el = it.t.el;
+        el.style.opacity = it.o.toFixed(2);
+        el.style.pointerEvents = it.o > 0.5 ? 'auto' : 'none';
+        el.tabIndex = it.o > 0.5 ? 0 : -1;
+        el.style.setProperty('--lift', `${lift}px`);
+        // les étiquettes basses passent devant les tiges des étiquettes hautes, qui les traversent
+        el.style.zIndex = String(1000 - Math.round(lift));
+        el.style.transform = `translate(${it.x}px, ${it.y - lift}px) translate(-50%, -100%)`;
+      }
+    } else {
+      for (const t of tags) { t.el.style.opacity = '0'; t.el.style.pointerEvents = 'none'; t.el.tabIndex = -1; }
     }
 
     composer.render(dt);
   }
   raf = requestAnimationFrame(frame);
 
-  // Bâtiments modélisés : chargés après la première image, ils remplacent l'enveloppe procédurale.
+  // Matières photographiques de toute la ville, puis bâtiments modélisés : chargés après
+  // la première image, ils remplacent les textures peintes et l'enveloppe procédurale.
   let alive = true;
+  applyPbr(tex, city.surfaces, loaders, quality, renderer.capabilities.getMaxAnisotropy(), () => alive)
+    .catch((err) => console.warn('Quartier : matières photographiques indisponibles', err));
+  const adoptMaterial = (m: THREE.Material) => {
+    if (m.transparent || city.fade.includes(m)) return; // verres : toujours transparents, hors du fondu
+    m.transparent = transparentNow; m.depthWrite = !transparentNow;
+    city.fade.push(m);
+  };
+  loadProps(scene, city.props, loaders.gltf, quality, adoptMaterial, () => alive)
+    .catch((err) => console.warn('Quartier : arbres et mobilier modélisés indisponibles, volumes simples gardés', err));
   loaders.gltf.loadAsync(MODELS.bakery[quality]).then((g) => {
     if (!alive) return;
     city.keys.adopt.bakery?.(g.scene, (m) => {

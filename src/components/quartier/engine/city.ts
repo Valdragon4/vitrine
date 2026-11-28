@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { Batch, boxUV, gableRoof, place } from './build';
 import { buildKeys, type Keys } from './keys';
 import { KEYS, type KeyName } from './layout';
+import type { SurfaceUsers } from './pbr';
+import type { Props } from './props';
+import { walkways } from './life';
 import { plateTexture, type Rnd, type Surface, type Textures } from './textures';
 
 /**
@@ -24,6 +27,10 @@ export const DISTRICT = { w: 86, d: 78 };
 
 export interface City {
   fade: THREE.Material[];
+  /** Arbres, lampadaires, bornes, bancs : où ils sont, et leur version procédurale (à masquer). */
+  props: Props;
+  /** Matériaux par surface : les textures photographiques (`pbr.ts`) les remplacent à l'arrivée. */
+  surfaces: SurfaceUsers;
   keys: Keys;
   cables: { curves: THREE.Curve<THREE.Vector3>[]; material: THREE.MeshStandardMaterial; plotMaterial: THREE.MeshStandardMaterial };
   racks: THREE.MeshStandardMaterial[];
@@ -39,10 +46,12 @@ type Mat = THREE.MeshStandardMaterial;
 export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 'high' | 'low'): City {
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
   const fade: THREE.Material[] = [];
+  const surfaces: SurfaceUsers = new Map();
   const surfaceMat = (s: Surface, color: string, o: THREE.MeshStandardMaterialParameters = {}, fadable = true): Mat => {
     const m = new THREE.MeshStandardMaterial({ color, map: s.map, roughness: 0.9, ...o });
     if (s.bump) { m.bumpMap = s.bump; m.bumpScale = 1.2; }
     if (s.rough) m.roughnessMap = s.rough;
+    surfaces.set(s, [...(surfaces.get(s) ?? []), m]);
     if (fadable) { m.transparent = true; fade.push(m); }
     return m;
   };
@@ -90,6 +99,8 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
 
   // Fenêtres : instanciées (des milliers), un maillage par pièce.
   const winGlass: THREE.Matrix4[] = [], winLit: THREE.Matrix4[] = [], winBar: THREE.Matrix4[] = [], winSill: THREE.Matrix4[] = [];
+  // encadrements de pierre (linteau et jambages) des façades enduites, instanciés eux aussi
+  const winSurround: THREE.Matrix4[] = [];
   const shutters: THREE.Matrix4[][] = shutterMats.map(() => []);
   const glassMat = plain('#41525f', { roughness: 0.12, metalness: 0.3, envMapIntensity: 0.7 });
   const litMat = new THREE.MeshStandardMaterial({ color: '#f5dfae', emissive: '#f2c98a', emissiveIntensity: 0.35, roughness: 0.2, transparent: true });
@@ -120,6 +131,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   const ringGeo = new THREE.ShapeGeometry(outer);
   ringGeo.rotateX(-Math.PI / 2);
   const landMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: tex.grass.map, roughness: 1 });
+  surfaces.set(tex.grass, [...(surfaces.get(tex.grass) ?? []), landMat]);
   const land = new THREE.Mesh(ringGeo, landMat);
   land.receiveShadow = true;
   scene.add(land);
@@ -185,6 +197,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
     const GF = 3.1, FH = 2.9;
     const Ht = GF + floors * FH;
     const wall = rnd() < 0.22 ? pick(bricks) : pick(walls);
+    const rendered = !bricks.includes(wall);
     batch.box(H, wall, w, Ht, d, 0, Ht / 2, 0);
     batch.box(H, M.stone, w + 0.06, 0.7, d + 0.06, 0, 0.35, 0);
     batch.box(H, M.stone, w + 0.14, 0.16, d + 0.14, 0, GF, 0, false);
@@ -196,7 +209,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
       batch.box(H, pick(shopColors), sw + 0.3, 2.6, 0.14, 0, 1.4, front + 0.07);
       batch.box(H, M.glassShop, sw - 0.3, 1.9, 0.05, 0, 1.25, front + 0.15, false);
       const awn = pick(fabric);
-      batch.add(boxUV(sw + 0.2, 0.05, 1.5), awn, relE(0, 2.55, front + 0.75, 0.42, 1, 1, 1));
+      batch.add(boxUV(sw + 0.2, 0.05, 1.05), awn, relE(0, 2.6, front + 0.52, 0.42, 1, 1, 1));
     } else {
       const dx = (rnd() - 0.5) * (w - 2);
       batch.box(H, M.stone, 1.5, 2.6, 0.1, dx, 1.3, front + 0.05);
@@ -224,6 +237,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
           (rnd() < 0.1 ? winLit : winGlass).push(loc(x, y, 0.02, 0.82, 1.5, 0.02));
           winBar.push(loc(x, y + 0.78, 0.07, 1.0, 0.09, 0.12), loc(x, y - 0.78, 0.07, 1.0, 0.09, 0.12), loc(x - 0.46, y, 0.07, 0.09, 1.6, 0.12), loc(x + 0.46, y, 0.07, 0.09, 1.6, 0.12), loc(x, y, 0.05, 0.05, 1.5, 0.05), loc(x, y + 0.2, 0.05, 0.82, 0.05, 0.05));
           winSill.push(loc(x, y - 0.86, 0.12, 1.1, 0.08, 0.24));
+          if (rendered) winSurround.push(loc(x, y + 0.88, 0.04, 1.2, 0.16, 0.08), loc(x - 0.56, y, 0.04, 0.14, 1.72, 0.08), loc(x + 0.56, y, 0.04, 0.14, 1.72, 0.08));
           if (sh >= 0 && side > 0) shutters[sh].push(loc(x - 0.72, y, 0.05, 0.46, 1.6, 0.04), loc(x + 0.72, y, 0.05, 0.46, 1.6, 0.04));
         }
       }
@@ -233,6 +247,8 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
         for (let b = -w * 0.43; b <= w * 0.43; b += 0.14) batch.box(H, M.iron, 0.025, 0.9, 0.025, b, GF + 0.4 + 0.55, front + 0.73, false);
       }
     }
+    // descente d'eau pluviale, de la gouttière au trottoir
+    batch.add(new THREE.CylinderGeometry(0.05, 0.05, Ht + 0.2, 8), M.gutter, rel(w / 2 - 0.18, (Ht + 0.2) / 2, front + 0.12), false);
     // toiture
     batch.box(H, M.gutter, w + 0.5, 0.12, 0.14, 0, Ht + 0.3, front + 0.28, false);
     batch.box(H, M.gutter, w + 0.5, 0.12, 0.14, 0, Ht + 0.3, -front - 0.28, false);
@@ -337,13 +353,10 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   const lotSign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.85), new THREE.MeshBasicMaterial({ map: plateTexture('Votre projet ?', '#0f3a2e'), transparent: true, side: THREE.DoubleSide, toneMapped: false }));
   lotSign.position.set(24.2, 2.3, -8); lotSign.rotation.y = -Math.PI / 2; scene.add(lotSign);
 
-  // arrêt de bus, rue du Four
-  const SH = place(-17, 0.2, 20.2);
-  batch.box(SH, plain('#13306f', { roughness: 0.5, metalness: 0.3 }), 3.2, 0.12, 1.4, 0, 2.5, 0);
-  batch.box(SH, new THREE.MeshStandardMaterial({ color: '#b9d2e0', transparent: true, opacity: 0.25, roughness: 0.05 }), 3.2, 2.2, 0.04, 0, 1.25, 0.62, false);
-  [-1.55, 1.55].forEach((x) => batch.box(SH, M.iron, 0.07, 2.5, 0.07, x, 1.25, 0.6, false));
-  batch.box(SH, M.wood, 2.4, 0.08, 0.4, 0, 0.5, 0.35);
-  reserve(-19, 19, -15, 21.5);
+  // arrêt de bus, rue du Four : un poteau au bord du trottoir (un abri barrerait le passage)
+  batch.add(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 8), M.iron, place(-17, 1.4, 19.1));
+  const busSign = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: plateTexture('BUS', '#13306f', 320, 160, 96), transparent: true, side: THREE.DoubleSide, toneMapped: false }));
+  busSign.position.set(-17, 2.55, 19.1); busSign.rotation.y = Math.PI / 2; scene.add(busSign);
 
   // ---------------------------------------------------------------- remplissage
   const LX = W / 2 - 1.5, LZ = D / 2 - 1.5;
@@ -382,38 +395,57 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
     g.computeVertexNormals();
     return g;
   })();
-  const tree = (x: number, z: number, s: number) => {
-    batch.add(new THREE.CylinderGeometry(0.12 * s, 0.2 * s, 3 * s, 8), trunkM, place(x, 1.5 * s + 0.1, z));
+  // Arbres, lampadaires et bornes : un lot à part, remplacé par les modèles de `props.ts`
+  // dès qu'ils arrivent ; on note où chacun est planté.
+  const propBatch = new Batch();
+  const props: Props = { trees: [], lamps: [], bollards: [], benches: [], group: new THREE.Group() };
+  const tree = (x: number, z: number, s: number, street = false) => {
+    props.trees.push({ x, z, s, street });
+    propBatch.add(new THREE.CylinderGeometry(0.12 * s, 0.2 * s, 3 * s, 8), trunkM, place(x, 1.5 * s + 0.1, z));
     const lm = pick(leaves);
     for (let k = 0; k < 4; k++) {
       const a = rnd() * 6.28, r = rnd() * 0.8 * s;
-      batch.add(crownGeo, lm, euler(x + Math.cos(a) * r, 3.4 * s + rnd() * 0.9 * s, z + Math.sin(a) * r, rnd(), rnd(), 0, 1.3 * s, 1.1 * s, 1.3 * s));
+      propBatch.add(crownGeo, lm, euler(x + Math.cos(a) * r, 3.4 * s + rnd() * 0.9 * s, z + Math.sin(a) * r, rnd(), rnd(), 0, 1.3 * s, 1.1 * s, 1.3 * s));
     }
   };
   const lampHead = new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffe2a8', emissiveIntensity: 0.25, roughness: 0.2 });
   const poleM = plain('#203028', { roughness: 0.4, metalness: 0.6 });
   const lamp = (x: number, z: number) => {
-    batch.add(new THREE.CylinderGeometry(0.06, 0.1, 4, 10), poleM, place(x, 2.1, z));
-    batch.add(new THREE.CylinderGeometry(0.22, 0.12, 0.5, 6), lampHead, place(x, 4.3, z), false);
-    batch.add(new THREE.ConeGeometry(0.3, 0.25, 6), poleM, place(x, 4.65, z));
+    props.lamps.push({ x, z });
+    propBatch.add(new THREE.CylinderGeometry(0.06, 0.1, 4, 10), poleM, place(x, 2.1, z));
+    propBatch.add(new THREE.CylinderGeometry(0.22, 0.12, 0.5, 6), lampHead, place(x, 4.3, z), false);
+    propBatch.add(new THREE.ConeGeometry(0.3, 0.25, 6), poleM, place(x, 4.65, z));
   };
-  const bollard = (x: number, z: number) => batch.add(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 10), poleM, place(x, 0.55, z));
+  const bollard = (x: number, z: number) => { props.bollards.push({ x, z }); propBatch.add(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 10), poleM, place(x, 0.55, z)); };
+  // chemin des passants, échantillonné : aucun objet ne s'y pose
+  const walkPts: THREE.Vector3[] = walkways().flatMap((w) => w.c.getSpacedPoints(Math.ceil(w.len / 0.4)));
+  const clearOfWalk = (x: number, z: number, r: number) => walkPts.every((p) => (p.x - x) ** 2 + (p.z - z) ** 2 > r * r);
   const nearKey = (x: number, z: number) => Object.values(KEYS).some((k) => Math.abs(x - k.x) < Math.max(k.w, k.d) / 2 + 2.5 && Math.abs(z - k.z) < Math.max(k.w, k.d) / 2 + 2.5);
   const nearCross = (x: number, z: number) => XS.some((cx) => ZS.some((cz) => Math.abs(x - cx) < 5.5 && Math.abs(z - cz) < 5.5));
   streets.forEach((s) => [-1, 1].forEach((side) => {
+    // rues étroites (6 m de chaussée, trottoirs de 1,5 m) : pas d'arbres, ils entreraient dans
+    // les façades ; un lampadaire sur deux emplacements, au bord du trottoir
     for (let u = s.a + 1; u <= s.b - 1; u += 6) {
-      const v = s.c + side * 3.5;
+      const v = s.c + side * 3.06;
       const [x, z] = s.axis === 'x' ? [u, v] : [v, u];
       if (nearCross(x, z) || nearKey(x, z) || (Math.abs(x + 17) < 2.5 && Math.abs(z - 20) < 1.5)) continue;
-      if (Math.round(u / 6) % 2) tree(x, z, 0.85 + rnd() * 0.25); else lamp(x, z);
+      if (!(Math.round(u / 6) % 2) && clearOfWalk(x, z, 0.4)) lamp(x, z);
     }
   }));
-  XS.forEach((x) => ZS.forEach((z) => [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => { bollard(x + a * 3.4, z + b * 4.6); bollard(x + a * 4.6, z + b * 3.4); })));
-  for (let i = 0; i < 160; i++) {
-    const x = (rnd() - 0.5) * (W - 4), z = (rnd() - 0.5) * (D - 4);
-    if (!hits([x - 1.4, z - 1.4, x + 1.4, z + 1.4])) tree(x, z, 0.8 + rnd() * 0.5);
+  XS.forEach((x) => ZS.forEach((z) => [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => {
+    if (clearOfWalk(x + a * 3.4, z + b * 4.6, 0.42)) bollard(x + a * 3.4, z + b * 4.6);
+    if (clearOfWalk(x + a * 4.6, z + b * 3.4, 0.42)) bollard(x + a * 4.6, z + b * 3.4);
+  })));
+  // arbres des cœurs d'îlot : toute la couronne (environ 3 m de rayon à l'échelle 1) doit être
+  // libre d'immeubles et de rues, pas seulement le pied
+  for (let i = 0; i < 260; i++) {
+    const x = (rnd() - 0.5) * (W - 4), z = (rnd() - 0.5) * (D - 4), s = 0.65 + rnd() * 0.25, c = 2.9 * s;
+    const r = [x - c, z - c, x + c, z + c];
+    if (!hits(r)) { tree(x, z, s); reserved.push(r); }
   }
-  [[-19, -21.6], [-19, -28.4], [-5, -21.6], [-5, -28.4]].forEach(([x, z]) => tree(x, z, 1.1));
+  [[-19, -21.6], [-19, -28.4], [-5, -21.6], [-5, -28.4]].forEach(([x, z]) => tree(x, z, 1.1, true));
+  // bancs autour de la fontaine, tournés vers elle (seulement avec les modèles)
+  [[-14.2, -21.9], [-9.8, -21.9], [-12, -28.7]].forEach(([x, z]) => props.benches.push({ x, z, ry: Math.atan2(-12 - x, -25 - z) }));
 
   // plaques de rue émaillées, aux virages
   const plate = (text: string, w: number, x: number, y: number, z: number, ry: number, bg?: string) => {
@@ -474,6 +506,8 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
 
   // ---------------------------------------------------------------- fusion
   batch.flush(scene);
+  propBatch.flush(props.group);
+  scene.add(props.group);
   const instanced = (list: THREE.Matrix4[], mat: THREE.Material, cast = false) => {
     if (!list.length) return;
     const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, list.length);
@@ -485,6 +519,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   instanced(winLit, litMat);
   instanced(winBar, frameMat, quality === 'high');
   instanced(winSill, M.stone);
+  instanced(winSurround, M.stone, quality === 'high');
   shutters.forEach((l, i) => instanced(l, shutterMats[i], quality === 'high'));
 
   // Le matériau des fenêtres doit aussi s'effacer ; il est créé hors de `plain`.
@@ -493,6 +528,8 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
 
   return {
     fade,
+    props,
+    surfaces,
     keys: keySet,
     cables: { curves, material: cableMat, plotMaterial },
     racks,

@@ -30,7 +30,7 @@ export function makeLoaders(renderer: THREE.WebGLRenderer) {
   const ktx2 = new KTX2Loader().setTranscoderPath('/quartier/basis/').detectSupport(renderer);
   const gltf = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
   const hdr = new HDRLoader();
-  return { gltf, hdr, dispose() { ktx2.dispose(); } };
+  return { gltf, hdr, ktx2, image: new THREE.TextureLoader(), dispose() { ktx2.dispose(); } };
 }
 
 /**

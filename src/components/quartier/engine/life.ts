@@ -37,6 +37,17 @@ function loop(x0: number, z0: number, x1: number, z1: number, o: number): THREE.
 }
 
 interface Route { c: THREE.CatmullRomCurve3; len: number; dir: 1 | -1 }
+
+/**
+ * Trottoirs du tour du quartier : deux voies par trottoir, une par sens de
+ * marche, pour que les passants qui se croisent ne se traversent pas. Le
+ * trottoir va de 3 à 4,5 m de l'axe de la rue ; `city.ts` s'en sert aussi pour
+ * ne poser aucun lampadaire ni borne sur le chemin des passants.
+ */
+export function walkways(): Route[] {
+  const lane = (o: number, dir: 1 | -1): Route => { const c = loop(X0, Z0, X1, Z1, o); return { c, len: c.getLength(), dir }; };
+  return [lane(3.5, 1), lane(4.05, -1), lane(-3.5, -1), lane(-4.05, 1)];
+}
 interface Vehicle { id: number; r: Route; d: number; v: number; v0: number; half: number; pos: THREE.Vector3; head: THREE.Vector3; spin: number }
 
 export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture, chimney: THREE.Object3D, quality: 'high' | 'low') {
@@ -155,7 +166,7 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
   }
 
   // ---------------------------------------------------------------- passants, instanciés
-  const walkOut = loop(X0, Z0, X1, Z1, 3.9), walkIn = loop(X0, Z0, X1, Z1, -3.9);
+  const walks = walkways();
   const nPeds = high ? 44 : 22;
   const skinTones = ['#e8c6a6', '#c99a74', '#8d5f40', '#f0d2b8', '#a57250'].map((c) => new THREE.Color(c));
   const clothes = ['#2c3e50', '#7b3a35', '#2f5d50', '#d9d6cf', '#14306a', '#6b4a6b', '#c6a64a', '#3b3b40', '#9a1f1f'].map((c) => new THREE.Color(c));
@@ -170,25 +181,42 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
   const peds = Array.from({ length: nPeds }, (_, i) => {
     PD.torso.setColorAt(i, pick(clothes)); PD.head.setColorAt(i, pick(skinTones));
     const tr = pick(trousersC); PD.leg.setColorAt(i * 2, tr); PD.leg.setColorAt(i * 2 + 1, tr);
-    return { c: i % 2 ? walkOut : walkIn, u: rnd(), v: (0.0016 + rnd() * 0.001) * (rnd() < 0.5 ? 1 : -1), ph: rnd() * 6, s: 0.92 + rnd() * 0.16 };
+    const r = walks[i % walks.length];
+    return { r, d: rnd() * r.len, v: 0, v0: 1.0 + rnd() * 0.45, ph: rnd() * 6, s: 0.92 + rnd() * 0.16, walk: 0 };
   });
+  /** Comme les voitures : chacun règle son pas sur celui qui le précède, sur sa voie. */
+  function walk(dt: number) {
+    for (const i of peds) {
+      let gap = Infinity;
+      for (const j of peds) {
+        if (j === i || j.r !== i.r) continue;
+        gap = Math.min(gap, ((((j.d - i.d) % i.r.len) + i.r.len) % i.r.len) - 0.75);
+      }
+      const want = Math.min(i.v0, Math.max(0, gap * 1.5));
+      i.v += THREE.MathUtils.clamp(want - i.v, -4 * dt, 1.5 * dt);
+      if (gap < 0.05) i.v = 0;
+    }
+    for (const o of peds) { o.d = (o.d + o.v * dt) % o.r.len; o.walk += o.v * dt * 3.2; }
+  }
+  for (let k = 0; k < 300; k++) walk(0.05);
   const pPos = V(0, 0, 0), pTan = V(0, 0, 0), SC = V(1, 1, 1);
   const T = {
     torso: new THREE.Matrix4().makeTranslation(0, 1.12, 0),
     head: new THREE.Matrix4().makeTranslation(0, 1.58, 0),
   };
   function drawPeds(time: number, dt: number) {
+    if (dt > 0) walk(dt);
     peds.forEach((o, i) => {
-      o.u = (((o.u + o.v * dt) % 1) + 1) % 1;
-      o.c.getPointAt(o.u, pPos); o.c.getTangentAt(o.u, pTan);
-      if (o.v < 0) pTan.negate();
+      const a = o.r.dir > 0 ? o.d : o.r.len - o.d, u = (((a / o.r.len) % 1) + 1) % 1;
+      o.r.c.getPointAt(u, pPos); o.r.c.getTangentAt(u, pTan);
+      if (o.r.dir < 0) pTan.negate();
       Q.setFromAxisAngle(UP, Math.atan2(pTan.x, pTan.z));
-      pPos.y = 0.2 + Math.abs(Math.cos(time * 6 + o.ph)) * 0.03;
+      pPos.y = 0.2 + Math.abs(Math.cos(o.walk + o.ph)) * 0.03 * Math.min(1, o.v);
       SC.setScalar(o.s);
       M.compose(pPos, Q, SC);
       PD.torso.setMatrixAt(i, P.multiplyMatrices(M, T.torso));
       PD.head.setMatrixAt(i, P.multiplyMatrices(M, T.head));
-      const sw = Math.sin(time * 6 + o.ph) * 0.45;
+      const sw = Math.sin(o.walk + o.ph) * 0.45 * Math.min(1, o.v);
       [-0.09, 0.09].forEach((x, k) => {
         P.makeTranslation(x, 0.78, 0).multiply(R.makeRotationX(k ? -sw : sw)).premultiply(M);
         PD.leg.setMatrixAt(i * 2 + k, P);
