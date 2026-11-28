@@ -4,7 +4,6 @@ import { KEYS, type Footprint, type KeyName } from './layout';
 import { akhDesktop, alhpiDesktop, alhpiPhone, coucouPhone, darkScreen, ordelyTablet, projection, type Screen } from './screens';
 import { plateTexture, stripeTexture, type Rnd, type Surface, type Textures } from './textures';
 import { dressLate } from './pbr';
-import { patchShader } from './shaders';
 import { limbDir, makeBody, shinDir, type Body, type Pose } from './people';
 
 /**
@@ -23,8 +22,6 @@ import { limbDir, makeBody, shinDir, type Body, type Pose } from './people';
 
 type Mat = THREE.MeshStandardMaterial;
 
-/** Boîte où certaines matières d'un modèle ne s'affichent pas (repère du bâtiment, en mètres). */
-interface Cut { min: [number, number, number]; max: [number, number, number]; mats: string[] }
 
 
 /**
@@ -161,10 +158,8 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
    * Adoption d'un modèle Blender (tools/quartier/) : l'enveloppe procédurale se masque, ce qui vit
    * (`keep` : écrans, affiches, faisceau…) reste. Les matières `surface:<nom>:<teinte>` du modèle
    * deviennent les matières photographiques partagées de la ville, en gardant l'occlusion cuite.
-   * `cuts` : boîtes (repère du bâtiment) où les matières nommées ne s'affichent pas, pour ouvrir un
-   * passage qu'un modèle déjà exporté bouche (voir `shaders.ts`).
    */
-  const adoptModel = (group: THREE.Group, keep: Set<THREE.Object3D>, cuts: Cut[] = []) => (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => {
+  const adoptModel = (group: THREE.Group, keep: Set<THREE.Object3D>) => (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => {
     root.updateMatrixWorld(true);
     const surfaceOf = (mat: THREE.Material) => {
       const [kind, name] = (mat.name || '').split(':');
@@ -200,13 +195,6 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
             aoOnUv1.set(src.aoMap, ao);
           }
           m.aoMap = ao; m.aoMapIntensity = 1; m.userData.bakedAo = true;
-        }
-        const cut = cuts.find((c) => c.mats.includes(mat.name));
-        if (cut) {
-          patchShader(m, { cut: {
-            inv: { value: group.matrixWorld.clone().invert() },
-            min: { value: new THREE.Vector3(...cut.min) }, max: { value: new THREE.Vector3(...cut.max) },
-          } });
         }
         dressLate(m, name);
         onMaterial(m);
@@ -502,12 +490,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     return {
       kb: { group, chimney: group, x: K.x, z: K.z, light: world(group, fc, 3.2, 0.5), tag: world(group, 0, HH + 3.4, 0) },
       tv: focusOf(tv, 0.64), film: focusOf(film, 2.7), tvTex, beamM,
-      // Le modèle exporté (avant le correctif de tools/quartier/salle_des_fetes.py) a l'enduit et le
-      // lambris intérieurs de la façade pleins, sans la porte : la caméra, qui entre par là, les
-      // traversait (s = 4,2). On les ouvre à la porte, x de -5,1 à -3,3, jusqu'à 2,7 m.
-      adopt: adoptModel(group, new Set<THREE.Object3D>([tv, film, beam, ...posters]), [
-        { min: [-5.1, -0.1, 3.1], max: [-3.3, 2.7, 3.26], mats: ['surface:plaster:#f3e6d0', 'surface:wood:#6e4a32'] },
-      ]),
+      adopt: adoptModel(group, new Set<THREE.Object3D>([tv, film, beam, ...posters])),
     };
   })();
 

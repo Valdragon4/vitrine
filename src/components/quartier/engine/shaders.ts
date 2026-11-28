@@ -5,14 +5,13 @@ import * as THREE from 'three';
  * matière et une clé de cache explicite (`customProgramCacheKey`), pour que les copies préparées
  * d'avance (warmup.ts, `variant`) aboutissent exactement au même programme que l'original.
  *
- *   grain : la photo n'apporte que son grain, la teinte est la couleur moyenne (pbr.ts) ;
- *   découpe : la matière ne s'affiche pas dans une boîte (repère d'un bâtiment), pour ouvrir un
- *     passage qu'un modèle exporté bouche (keys.ts). Remplace les `clippingPlanes` de three, que
- *     `compile`/`compileAsync` ne savent pas préparer (l'état de découpe n'est fixé qu'au rendu).
+ *   grain : la photo n'apporte que son grain, la teinte est la couleur moyenne (pbr.ts).
+ *
+ * N'y ajouter rien dont l'état n'est fixé qu'au rendu (comme les `clippingPlanes` de three) :
+ * `compile`/`compileAsync` ne savent pas le préparer, le programme se compilerait en plein parcours.
  */
 export interface ShaderPatch {
   grain?: { mean: { value: number }; amount: { value: number } };
-  cut?: { inv: { value: THREE.Matrix4 }; min: { value: THREE.Vector3 }; max: { value: THREE.Vector3 } };
 }
 
 const patches = new WeakMap<THREE.Material, ShaderPatch>();
@@ -22,7 +21,7 @@ export function patchShader(m: THREE.Material, add: ShaderPatch) {
   const p: ShaderPatch = { ...(patches.get(m) ?? {}), ...add };
   patches.set(m, p);
   m.onBeforeCompile = (shader) => {
-    let decl = '', body = '';
+    let decl = '';
     if (p.grain) {
       shader.uniforms.grainMean = p.grain.mean;
       shader.uniforms.grainAmount = p.grain.amount;
@@ -33,20 +32,10 @@ export function patchShader(m: THREE.Material, add: ShaderPatch) {
   diffuseColor.rgb *= mix( 1.0, grainV, grainAmount );
 #endif`);
     }
-    if (p.cut) {
-      shader.uniforms.cutInv = p.cut.inv;
-      shader.uniforms.cutMin = p.cut.min;
-      shader.uniforms.cutMax = p.cut.max;
-      decl += 'uniform mat4 cutInv;\nuniform vec3 cutMin;\nuniform vec3 cutMax;\nvarying vec3 vCutPos;\n';
-      body += '{ vec3 cp = ( cutInv * vec4( vCutPos, 1.0 ) ).xyz; if ( all( greaterThan( cp, cutMin ) ) && all( lessThan( cp, cutMax ) ) ) discard; }\n';
-      shader.vertexShader = shader.vertexShader
-        .replace('void main() {', 'varying vec3 vCutPos;\nvoid main() {')
-        .replace('#include <project_vertex>', '#include <project_vertex>\n  vCutPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
-    }
-    shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${decl}void main() {\n${body}`);
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${decl}void main() {`);
   };
   // un programme par combinaison de retouches, partagé par toutes les matières qui l'ont (valeurs en uniformes)
-  const key = `quartier:${p.grain ? 'grain' : ''}:${p.cut ? 'decoupe' : ''}`;
+  const key = `quartier:${p.grain ? 'grain' : ''}`;
   m.customProgramCacheKey = () => key;
   m.needsUpdate = true;
 }

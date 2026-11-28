@@ -48,7 +48,7 @@ const shadowSide = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.
 /** Copie d'une matière avec un changement, mêmes réglages de compilation (grain des modèles, etc.). */
 export function variant<M extends THREE.Material>(m: M, change: (c: M) => void): M {
   const c = m.clone() as M;
-  copyPatch(m, c);   // mêmes retouches de shader (grain, découpe) : même programme que l'original
+  copyPatch(m, c);   // mêmes retouches de shader (grain) : même programme que l'original
   change(c);
   return c;
 }

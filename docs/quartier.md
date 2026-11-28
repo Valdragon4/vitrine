@@ -37,7 +37,7 @@ Deux lectures du même endroit : « Le quartier » (ce que vit le client) et
 | `engine/build.ts` | Géométries aux UV en mètres ; fusion des volumes statiques par matériau |
 | `engine/people.ts` | Personnages MakeHuman : clonage, os orientés par direction, prise en main |
 | `engine/warmup.ts` | Compilation des shaders en arrière-plan avant tout affichage ou changement |
-| `engine/shaders.ts` | Retouches de shader communes (grain des matières teintées, découpe d'une porte) |
+| `engine/shaders.ts` | Retouches de shader communes (grain des matières teintées) |
 
 La télé du hall affiche `public/quartier/ecran-vagabond-site.jpg`, capture de
 la page d'accueil de la préproduction (1280 × 2160 réduits à 1024 × 1728) ; la
@@ -149,9 +149,6 @@ navigateur) restent hors de ce dépôt public, sur valdragon2
 - Personnages : animations encore simples (pas de marche à genoux souples ni
   de visage animé) ; la boulangère n'a pas de tenue de travail (le pack n'en a
   pas), seulement sa toque.
-- Salle des fêtes : réexporter le modèle avec le correctif de
-  `salle_des_fetes.py` (doublure de la façade percée à la porte) ; la découpe
-  du moteur deviendra alors inutile.
 - Poids : la boulangerie pèse 3,7 Mo, l'objectif était 1 Mo par bâtiment
   (géométrie encore lourde : UV métriques non quantifiables, pains nombreux).
 - Mesurer la fluidité sur un téléphone d'entrée de gamme.
