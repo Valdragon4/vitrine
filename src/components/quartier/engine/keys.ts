@@ -3,6 +3,7 @@ import { Batch, boxUV, gableRoof, place } from './build';
 import { KEYS, type Footprint, type KeyName } from './layout';
 import { akhDesktop, alhpiDesktop, alhpiPhone, coucouPhone, darkScreen, ordelyTablet, projection, type Screen } from './screens';
 import { plateTexture, stripeTexture, type Rnd, type Surface, type Textures } from './textures';
+import { dressLate } from './pbr';
 
 /**
  * Les quatre bâtiments qu'on visite, chacun avec sa silhouette, une vraie
@@ -117,6 +118,33 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     return { group, b: new Batch() };
   };
   const finish = (group: THREE.Group, b: Batch) => { b.flush(group); group.updateMatrixWorld(true); };
+  /**
+   * Adoption d'un modèle Blender (tools/quartier/) : l'enveloppe procédurale se masque, ce qui vit
+   * (`keep` : écrans, affiches, faisceau…) reste. Les matières `surface:<nom>:<teinte>` du modèle
+   * deviennent les matières photographiques partagées de la ville, en gardant l'occlusion cuite.
+   */
+  const adoptModel = (group: THREE.Group, keep: Set<THREE.Object3D>) => (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => {
+    group.children.forEach((o) => { if (!keep.has(o)) o.visible = false; });
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      const list = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mat) => {
+        const [kind, name, tint] = (mat.name || '').split(':');
+        const s = kind === 'surface' ? (tex as unknown as Record<string, Surface | undefined>)[name] : undefined;
+        if (!s) { onMaterial(mat); return mat; }
+        const src = mat as THREE.MeshStandardMaterial;
+        const m = surfaceMat(s, tint || '#ffffff', {}, false);
+        if (src.aoMap) { m.aoMap = src.aoMap; m.aoMapIntensity = 1; m.userData.bakedAo = true; }
+        dressLate(m, name);
+        onMaterial(m);
+        return m;
+      });
+      mesh.material = Array.isArray(mesh.material) ? list : list[0];
+    });
+    group.add(root);
+    root.updateMatrixWorld(true);
+  };
 
   // Personnage simple : buste, tête, bras et jambes articulés aux épaules et aux hanches.
   const torsoG = new THREE.CapsuleGeometry(0.18, 0.48, 4, 10);
@@ -232,7 +260,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     const wall = surfaceMat(tex.plaster, '#eef0ec');
     const clad = surfaceMat(tex.wood, '#d9b48a');
     const zf = d / 2 - t / 2;
-    frontWall(b, wall, w, H, t, 0, zf, [[-3.5, 1.7, 0.3, 3.2], [2.1, 3.3, 0, 2.6]], M.concrete);
+    frontWall(b, wall, w, H, t, 0, zf, [[-3.0, 1.5, 0.4, 3.3], [1.95, 3.05, 0, 2.6]], M.concrete);
     b.box(ID, clad, w, H, t, 0, H / 2, -d / 2 + t / 2);
     sideWall(b, clad, d, H, t, -w / 2 + t / 2); sideWall(b, clad, d, H, t, w / 2 - t / 2);
     b.box(ID, M.concrete, w + 0.4, 0.3, d + 0.4, 0, H + 0.15, 0);
@@ -240,11 +268,11 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     b.box(ID, plain('#e8ebe8'), w - 2 * t, 0.1, d - 2 * t, 0, H - 0.05, 0, false);
     b.box(ID, solid('#d8c3a0', { roughness: 0.6 }), w - 2 * t, 0.08, d - 2 * t, 0, 0.04, 0, false);
     // grande baie : vitrage clair et meneaux, porte coulissante ouverte
-    b.box(ID, clearGlass, 5.2, 2.9, 0.03, -0.9, 1.75, d / 2 - 0.12, false);
-    for (let k = 0; k <= 4; k++) b.box(ID, M.iron, 0.06, 2.9, 0.08, -3.5 + k * 1.3, 1.75, d / 2 - 0.1, false);
-    b.box(ID, M.iron, 1.3, 0.08, 0.1, 2.7, 2.62, d / 2 - 0.1, false);
-    b.box(ID, clearGlass, 1.2, 2.5, 0.03, 1.4, 1.25, d / 2 - 0.3, false);
-    sign(group, 'Sport-santé', '#2f5d50', 2.4, -0.9, 3.6, d / 2 + 0.04);
+    b.box(ID, clearGlass, 4.5, 2.9, 0.03, -0.75, 1.85, d / 2 - 0.12, false);
+    for (let k = 0; k <= 3; k++) b.box(ID, M.iron, 0.06, 2.9, 0.08, -3.0 + k * 1.5, 1.85, d / 2 - 0.1, false);
+    b.box(ID, M.iron, 1.2, 0.08, 0.1, 2.5, 2.62, d / 2 - 0.1, false);
+    b.box(ID, clearGlass, 1.1, 2.5, 0.03, 1.45, 1.25, d / 2 - 0.3, false);
+    sign(group, 'Sport-santé', '#2f5d50', 2.4, -0.3, 3.7, d / 2 + 0.04);
     // salle : tapis, miroir, horloge à coucou
     ['#3d6b7a', '#7ed3a8', '#3d6b7a', '#7ed3a8'].forEach((c, i) => b.box(ID, solid(c, { roughness: 0.9 }), 1.1, 0.04, 2.4, -2.4 + i * 1.6, 0.1, -0.3, false));
     b.box(ID, solid('#cfe0e6', { roughness: 0.05, metalness: 0.8 }), 4.2, 1.8, 0.04, -1.2, 1.5, -d / 2 + t + 0.03, false);
@@ -276,65 +304,72 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     return {
       kb: { group, chimney: clock, x: K.x, z: K.z, light: world(group, 0, 3.4, 0.5), tag: world(group, 0, H + 3.2, 0) },
       passerFocus: focusOf(ph.screen, 0.145), passer, gym, bird,
+      adopt: adoptModel(group, new Set<THREE.Object3D>([clock, ...gym.map((p) => p.g), ...gymPhones])),
     };
   })();
 
   // ================================================================ salle des fêtes (Ecran Vagabond)
   const cinema = (() => {
-    const K = KEYS.cinema, { d } = K, t = 0.25, HL = 3.6, HH = 5.0;
+    const K = KEYS.cinema, { d } = K, t = 0.25, HL = 3.8, HH = 5.5, XP = -1.8;
     const { group, b } = begin(K);
     const wall = surfaceMat(tex.plaster, '#e7d9c3');
     const brick = surfaceMat(tex.brick, '#ffffff');
+    const shutterB = plain('#2f5a4a', { roughness: 0.55 });
     const zf = d / 2 - t / 2;
-    // hall d'accueil (x de -6 à -2,8), en brique ; salle (x de -2,8 à 6), enduite et voûtée
-    frontWall(b, brick, 3.2, HL, t, -4.4, zf, [[-5.2, -3.8, 0, 2.6]]);
-    frontWall(b, wall, 8.8, HH, t, 1.6, zf, [[-2.2, -1.1, 0, 2.3], [0.35, 1.25, 3.2, 4.3], [2.55, 3.45, 3.2, 4.3], [4.75, 5.65, 3.2, 4.3]], M.stone);
-    b.box(ID, brick, 3.2, HL, t, -4.4, HL / 2, -d / 2 + t / 2);
-    b.box(ID, wall, 8.8, HH, t, 1.6, HH / 2, -d / 2 + t / 2);
-    sideWall(b, brick, d, HL, t, -6 + t / 2);
-    sideWall(b, wall, d, HH, t, 6 - t / 2);
-    sideWall(b, wall, d - 2 * t, HH, t, -2.8, [[-0.8, 0.8, 0, 2.4]]);
-    [0.8, 3.0, 5.2].forEach((x) => b.box(ID, winGlass, 0.9, 1.1, 0.04, x, 3.75, d / 2 - 0.1, false));
-    // toits : dalle et fronton pour le hall, voûte de zinc pour la salle
-    b.box(ID, M.concrete, 3.5, 0.25, d + 0.3, -4.4, HL + 0.12, 0);
-    b.box(ID, brick, 3.4, 0.7, 0.3, -4.4, HL + 0.35, d / 2);
-    b.box(ID, plain('#efe9dc'), 2.95, 0.1, d - 2 * t, -4.4, HL - 0.05, 0, false);
-    b.box(ID, plain('#d9d2c4'), 8.8 - 2 * t, 0.1, d - 2 * t, 1.6, HH - 0.05, 0, false);
+    // foyer (x de -6 à -1,8), en brique ; salle (x de -1,8 à 6), enduite et voûtée.
+    // Version de secours : le modèle de tools/quartier/salle_des_fetes.py la remplace (mêmes cotes).
+    const fw = XP + 6, fc = (XP - 6) / 2, hw = 6 - XP, hc = (6 + XP) / 2;
+    frontWall(b, brick, fw, HL, t, fc, zf, [[-5.1, -3.3, 0, 2.7]]);
+    frontWall(b, wall, hw, HH, t, hc, zf, [[-1.5, -0.4, 0, 2.3], [0.45, 1.35, 2.0, 4.3], [2.45, 3.35, 2.0, 4.3], [4.45, 5.35, 2.0, 4.3]], M.stone);
+    b.box(ID, brick, fw, HL, t, fc, HL / 2, -d / 2 + t / 2);
+    b.box(ID, wall, hw, HH, t, hc, HH / 2, -d / 2 + t / 2);
+    sideWall(b, brick, d - 2 * t, HL, t, -6 + t / 2);
+    sideWall(b, wall, d - 2 * t, HH, t, 6 - t / 2);
+    sideWall(b, wall, d - 2 * t, HH, t, XP, [[-0.8, 0.8, 0, 2.4]]);
+    [0.9, 2.9, 4.9].forEach((x) => b.box(ID, shutterB, 1.0, 2.4, 0.05, x, 3.15, d / 2 + 0.04));
+    b.box(ID, M.concrete, fw + 0.3, 0.25, d + 0.3, fc, HL + 0.12, 0);
+    b.box(ID, brick, fw + 0.2, 0.8, 0.34, fc, HL + 0.55, d / 2 + 0.02);
+    b.box(ID, plain('#efe9dc'), fw - t - 0.02, 0.1, d - 2 * t - 0.02, fc + t / 2, HL - 0.06, 0, false);
+    b.box(ID, plain('#d9d2c4'), hw - t - 0.06, 0.1, d - 2 * t - 0.02, hc, HH - 0.12, 0, false);
     const r = (d + 0.5) / 2;
-    const vault = new THREE.CylinderGeometry(r, r, 9.2, 28, 1, true, 0, Math.PI); vault.rotateZ(Math.PI / 2); vault.scale(1, 0.42, 1);
-    b.add(vault, M.zinc, place(1.6, HH, 0));
+    const vault = new THREE.CylinderGeometry(r, r, hw + 0.4, 28, 1, true, 0, Math.PI); vault.rotateZ(Math.PI / 2); vault.scale(1, 0.42, 1);
+    b.add(vault, M.zinc, place(hc, HH, 0));
     const gable = new THREE.CircleGeometry(r, 28, 0, Math.PI); gable.scale(1, 0.42, 1);
     b.add(gable.clone().rotateY(Math.PI / 2), wall, place(6.0, HH, 0), false);
-    b.add(gable.clone().rotateY(-Math.PI / 2), wall, place(-2.8, HH, 0), false);
-    b.box(ID, M.stone, 8.9, 0.2, d + 0.3, 1.6, HH, 0);
-    // portes : celle du hall s'ouvre vers l'intérieur, la sortie de secours vers la rue
-    leaf(b, woodDark, -3.8, zf, 1.36, 2.5, -1);
-    leaf(b, plain('#2f5d50', { roughness: 0.5 }), -1.1, zf, 1.06, 2.25, -1, true);
-    sign(group, 'Salle des fêtes', '#13306f', 2.4, -4.4, 3.1, d / 2 + 0.04);
-    sign(group, 'Ecran Vagabond · ce soir 20 h 30', '#8a2a1f', 4.6, 2.3, 2.75, d / 2 + 0.04, 1024, 64);
-    const exitSign = sign(group, 'Sortie', '#1f7a3a', 0.6, -1.65, 2.55, d / 2 - t - 0.03, 640, 96); exitSign.rotation.y = Math.PI;
-    const posterMat = new THREE.MeshBasicMaterial({ map: posterTexture(), toneMapped: false, color: new THREE.Color(0.8, 0.8, 0.8) });
-    [[-3.3, d / 2 + 0.03, 0], [-0.4, d / 2 + 0.03, 0], [-4.4, -d / 2 + t + 0.02, Math.PI * 2]].forEach(([x, z]) => {
-      const p = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 1.0), posterMat); p.position.set(x, 1.55, z); group.add(p);
+    b.add(gable.clone().rotateY(-Math.PI / 2), wall, place(XP, HH, 0), false);
+    b.box(ID, M.stone, hw + 0.1, 0.2, d + 0.3, hc, HH, 0);
+    // portes : celle du foyer s'ouvre vers l'intérieur, la sortie de secours vers la rue
+    leaf(b, woodDark, -3.3, zf, 1.76, 2.6, -1);
+    leaf(b, plain('#2f5d50', { roughness: 0.5 }), -0.4, zf, 1.06, 2.25, -1, true);
+    sign(group, 'Salle des fêtes', '#13306f', 2.4, fc, HL + 0.55, d / 2 + 0.2);
+    sign(group, 'Ecran Vagabond · ce soir 20 h 30', '#8a2a1f', 4.6, 3.1, 4.88, d / 2 + 0.05, 1024, 64);
+    // vivants, gardés quand le modèle arrive : panneau de sortie et affiches
+    // positions calées sur le modèle (murs de 30 cm : faces intérieures à x = ±5,7 et z = ±3,2)
+    const exitSign = sign(group, 'Sortie', '#1f7a3a', 0.6, -0.95, 2.6, 3.17, 640, 96); exitSign.rotation.y = Math.PI;
+    const posters: THREE.Object3D[] = [exitSign];
+    ([[-2.5, 1.55, 3.592, 0, 0.7, 1.0, 0], [-5.655, 1.75, 1.6, Math.PI / 2, 0.74, 1.04, 1], [-5.655, 1.75, 2.6, Math.PI / 2, 0.74, 1.04, 2],
+      [-2.9, 1.75, -3.115, 0, 0.56, 0.82, 3], [-2.2, 1.75, -3.115, 0, 0.56, 0.82, 0]] as const).forEach(([x, y, z, ry, w2, h2, v]) => {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(w2, h2), new THREE.MeshBasicMaterial({ map: posterTexture(v), toneMapped: false }));
+      p.position.set(x, y, z); p.rotation.y = ry; group.add(p); posters.push(p);
     });
-    // hall : carrelage, banque d'accueil, télévision qui montre le site
-    b.box(ID, solid('#b9b2a6', { roughness: 0.5 }), 3.0, 0.08, d - 2 * t, -4.4, 0.04, 0, false);
-    b.box(ID, woodDark, 1.8, 1.05, 0.6, -4.5, 0.52, -2.4);
-    b.box(ID, solid('#e8e2d6', { roughness: 0.3 }), 1.9, 0.05, 0.7, -4.5, 1.07, -2.4, false);
+    // foyer : carrelage, billetterie, télévision qui montre le site
+    b.box(ID, solid('#b9b2a6', { roughness: 0.5 }), fw - t - 0.02, 0.08, d - 2 * t - 0.02, fc + t / 2, 0.04, 0, false);
+    b.box(ID, woodDark, 2.0, 1.1, 0.7, -4.6, 0.55, -2.55);
+    b.box(ID, solid('#e8e2d6', { roughness: 0.3 }), 2.1, 0.05, 0.8, -4.6, 1.13, -2.55, false);
     b.box(ID, dark, 0.06, 0.75, 1.26, -5.72, 1.95, -0.6, false);
     const tvTex = new THREE.TextureLoader().load('/quartier/ecran-vagabond-site.jpg');
     tvTex.colorSpace = THREE.SRGBColorSpace; tvTex.anisotropy = 4;
     tvTex.repeat.set(1, 1 / 3); tvTex.offset.set(0, 2 / 3);
     const tv = new THREE.Mesh(new THREE.PlaneGeometry(1.14, 0.64), new THREE.MeshBasicMaterial({ map: tvTex, toneMapped: false, color: new THREE.Color(0.85, 0.85, 0.85) }));
-    tv.position.set(-5.685, 1.95, -0.6); tv.rotation.y = Math.PI / 2; group.add(tv);
+    tv.position.set(-5.67, 1.95, -0.6); tv.rotation.y = Math.PI / 2; group.add(tv);
     // salle : parquet, scène, écran, chaises et public, projecteur et son faisceau
-    b.box(ID, solid('#9b7653', { roughness: 0.6 }), 8.8 - 2 * t, 0.08, d - 2 * t, 1.6, 0.04, 0, false);
+    b.box(ID, solid('#9b7653', { roughness: 0.6 }), hw - 2 * t, 0.08, d - 2 * t, hc, 0.04, 0, false);
     b.box(ID, solid('#5a3d2b', { roughness: 0.7 }), 0.95, 0.4, d - 2 * t, 5.27, 0.2, 0);
     b.box(ID, dark, 0.05, 2.9, 5.0, 5.74, 2.45, 0, false);
     const film = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 2.7), screens.film.material);
-    film.position.set(5.71, 2.45, 0); film.rotation.y = -Math.PI / 2; group.add(film);
-    b.box(ID, dark, 0.5, 1.3, 0.5, -2.2, 0.65, 1.4);
-    b.box(ID, dark, 0.4, 0.22, 0.35, -2.2, 1.41, 1.4);
+    film.position.set(5.665, 2.45, 0); film.rotation.y = -Math.PI / 2; group.add(film);
+    b.box(ID, dark, 0.5, 1.3, 0.5, -1.25, 0.65, 1.4);
+    b.box(ID, dark, 0.4, 0.22, 0.35, -1.25, 1.41, 1.4);
     const seatM = solid('#7b2a2a', { roughness: 0.6 });
     const rows = [3.6, 2.6, 1.6, 0.6, -0.4], cols = [-2.25, -1.4, -0.55, 0.55, 1.4, 2.25];
     const seats: THREE.Matrix4[] = [], backs: THREE.Matrix4[] = [], torsos: THREE.Matrix4[] = [], heads: THREE.Matrix4[] = [];
@@ -360,18 +395,36 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     inst(new THREE.BoxGeometry(0.05, 0.5, 0.45), seatM, backs);
     inst(new THREE.CapsuleGeometry(0.17, 0.36, 4, 8), solid('#ffffff', { roughness: 0.9 }), torsos, tops);
     inst(new THREE.SphereGeometry(0.115, 12, 8), solid('#ffffff', { roughness: 0.7 }), heads, skins);
-    // faisceau : une pyramide de lumière du projecteur aux coins de l'écran
-    const lens = new THREE.Vector3(-1.98, 1.42, 1.4);
-    const corners = [[2.4, 1.35], [-2.4, 1.35], [-2.4, -1.35], [2.4, -1.35]].map(([z, y]) => new THREE.Vector3(5.7, 2.45 + y, z));
-    const pos: number[] = [];
-    for (let i = 0; i < 4; i++) { const a = corners[i], c = corners[(i + 1) % 4]; pos.push(lens.x, lens.y, lens.z, a.x, a.y, a.z, c.x, c.y, c.z); }
-    const beamG = new THREE.BufferGeometry(); beamG.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    const beamM = new THREE.MeshBasicMaterial({ color: '#fff1c8', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    // faisceau : une pyramide de lumière du projecteur aux coins de l'écran, douce : plus dense
+    // près de l'objectif, évanouie sur ses bords (sinon on voit quatre panneaux plats)
+    const lens = new THREE.Vector3(-1.0, 1.42, 1.4);
+    const corners = [[2.4, 1.35], [-2.4, 1.35], [-2.4, -1.35], [2.4, -1.35]].map(([z, y]) => new THREE.Vector3(5.66, 2.45 + y, z));
+    const pos: number[] = [], uvs: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i], c = corners[(i + 1) % 4];
+      pos.push(lens.x, lens.y, lens.z, a.x, a.y, a.z, c.x, c.y, c.z);
+      uvs.push(0.5, 0, 0, 1, 1, 1);
+    }
+    const beamG = new THREE.BufferGeometry();
+    beamG.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    beamG.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    const fade = document.createElement('canvas'); fade.width = 64; fade.height = 64;
+    const fg = fade.getContext('2d');
+    if (fg) {
+      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+        const v = y / 63, u = x / 63;
+        // u : à travers la face (bords évanouis) ; v : de l'objectif (dense) à l'écran (léger)
+        const a = Math.pow(Math.sin(Math.PI * u), 1.4) * (1 - 0.75 * v);
+        fg.fillStyle = `rgb(${Math.round(a * 255)},${Math.round(a * 255)},${Math.round(a * 255)})`; fg.fillRect(x, y, 1, 1);
+      }
+    }
+    const beamM = new THREE.MeshBasicMaterial({ color: '#fff1c8', alphaMap: new THREE.CanvasTexture(fade), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     const beam = new THREE.Mesh(beamG, beamM); beam.renderOrder = 2; group.add(beam);
     finish(group, b);
     return {
-      kb: { group, chimney: group, x: K.x, z: K.z, light: world(group, -4.4, 3.0, 0.5), tag: world(group, 0, HH + 3.4, 0) },
+      kb: { group, chimney: group, x: K.x, z: K.z, light: world(group, fc, 3.2, 0.5), tag: world(group, 0, HH + 3.4, 0) },
       tv: focusOf(tv, 0.64), film: focusOf(film, 2.7), tvTex, beamM,
+      adopt: adoptModel(group, new Set<THREE.Object3D>([tv, film, beam, ...posters])),
     };
   })();
 
@@ -412,7 +465,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     b.box(ID, woodDark, 1.4, 2.0, 0.4, -w / 2 + t + 0.9, 1.0, -d / 2 + t + 0.25);
     // téléphones du club sur leur pupitre : ils émettent les SMS d'Akhilleus (écrans éteints : on n'invente pas leur interface)
     b.box(ID, dark, 0.8, 0.05, 0.13, 0.68, 0.885, 0.04, false);
-    [0.45, 0.68, 0.91].forEach((x) => { const p = device(group, 0.075, 0.155, 0.009, screens.smsMini, 0.004); p.g.position.set(x, 0.97, 0.06); p.g.rotation.x = -0.35; });
+    const dock = [0.45, 0.68, 0.91].map((x) => { const p = device(group, 0.075, 0.155, 0.009, screens.smsMini, 0.004); p.g.position.set(x, 0.97, 0.06); p.g.rotation.x = -0.35; return p.g; });
     // ordinateur de bureau d'Akhilleus : écran 16:10 tourné vers la porte, clavier devant
     const plast = solid('#1c1e21', { roughness: 0.45, metalness: 0.2 });
     b.box(ID, plast, 0.2, 0.02, 0.16, -0.6, 0.87, -0.78, false);
@@ -441,6 +494,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     return {
       kb: { group, chimney: group, x: K.x, z: K.z, light: world(group, 0, 2.9, 0.4), tag: world(group, 0, H + 3.4, 0) },
       akh: focusOf(akhScreen, 0.36), alhpi: focusOf(alhpiScreen, 0.21), alhpiPhone: focusOf(phoneB.screen, 0.145), volunteer,
+      adopt: adoptModel(group, new Set<THREE.Object3D>([monitor, laptop, phoneB.g, volunteer.g, ...dock])),
     };
   })();
 
@@ -450,7 +504,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
   const passerStop = sport.passer.g.position.z;
   return {
     buildings: { bakery: bakery.kb, sport: sport.kb, cinema: cinema.kb, asso: asso.kb },
-    adopt: { bakery: bakery.adopt },
+    adopt: { bakery: bakery.adopt, cinema: cinema.adopt, sport: sport.adopt, asso: asso.adopt },
     focus: { tablet: bakery.tablet, passer: sport.passerFocus, tv: cinema.tv, film: cinema.film, akh: asso.akh, alhpi: asso.alhpi, alhpiPhone: asso.alhpiPhone },
     update(s, time, dt, T) {
       bakery.baker.g.rotation.y = Math.sin(time * 0.7) * 0.6;
@@ -492,18 +546,26 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
 }
 
 /** Affiche de séance, peinte : un ciel, une montagne, un titre. */
-function posterTexture(): THREE.Texture {
+/** Affiches de séance du foyer, peintes : quatre programmes (aucune vraie affiche de film). */
+function posterTexture(v = 0): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = 280; c.height = 400;
   const g = c.getContext('2d');
+  const P = [
+    { sky: ['#1d3557', '#e9a15b', '#f4d6a0'], land: '#2b3a2e', t1: 'CINÉ', t2: 'AU VILLAGE', t3: 'ce soir · 20 h 30' },
+    { sky: ['#0f2a3a', '#2f6f8a', '#a8d0dc'], land: '#123040', t1: 'SÉANCE', t2: 'PLEIN AIR', t3: 'samedi · à la tombée de la nuit' },
+    { sky: ['#3a1f2b', '#b04a3a', '#f0b37a'], land: '#2a1a14', t1: 'COURTS', t2: 'MÉTRAGES', t3: 'jeudi · 18 h 30' },
+    { sky: ['#20302a', '#6f8f4e', '#e8e2b0'], land: '#1f2a1c', t1: 'CINÉ', t2: 'DES ENFANTS', t3: 'mercredi · 15 h' },
+  ][v % 4];
   if (g) {
     const sky = g.createLinearGradient(0, 0, 0, 400);
-    sky.addColorStop(0, '#1d3557'); sky.addColorStop(0.6, '#e9a15b'); sky.addColorStop(1, '#f4d6a0');
+    sky.addColorStop(0, P.sky[0]); sky.addColorStop(0.6, P.sky[1]); sky.addColorStop(1, P.sky[2]);
     g.fillStyle = sky; g.fillRect(0, 0, 280, 400);
-    g.fillStyle = '#2b3a2e'; g.beginPath(); g.moveTo(0, 330); g.lineTo(90, 250); g.lineTo(120, 262); g.lineTo(130, 205); g.lineTo(175, 205); g.lineTo(185, 262); g.lineTo(280, 320); g.lineTo(280, 400); g.lineTo(0, 400); g.fill();
+    g.fillStyle = P.land; g.beginPath(); g.moveTo(0, 330); g.lineTo(90, 250); g.lineTo(120, 262); g.lineTo(130, 205); g.lineTo(175, 205); g.lineTo(185, 262); g.lineTo(280, 320); g.lineTo(280, 400); g.lineTo(0, 400); g.fill();
     g.fillStyle = '#fff7e6'; g.textAlign = 'center';
-    g.font = '800 30px system-ui, sans-serif'; g.fillText('CINÉ', 140, 70); g.fillText('AU VILLAGE', 140, 104);
-    g.font = '600 18px system-ui, sans-serif'; g.fillText('ce soir · 20 h 30', 140, 140);
+    g.font = '800 30px system-ui, sans-serif'; g.fillText(P.t1, 140, 70); g.fillText(P.t2, 140, 104);
+    g.font = '600 16px system-ui, sans-serif'; g.fillText(P.t3, 140, 140);
+    g.strokeStyle = 'rgba(255,247,230,.7)'; g.lineWidth = 3; g.strokeRect(10, 10, 260, 380);
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

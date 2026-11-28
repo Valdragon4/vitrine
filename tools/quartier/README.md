@@ -110,3 +110,25 @@ Chantier : palissade, base vie, dalle et murs en cours, matériel, et une grue
 (`grue_charge`) se balance. Le crochet est haut : la charge passe au-dessus
 des toits les plus hauts (18,4 m), que la flèche survole. Compression comme le
 reste (textures 512 en haute, 256 en basse).
+
+## Les autres bâtiments qu'on visite
+
+```bash
+blender -b --factory-startup -P tools/quartier/salle_des_fetes.py -- --sortie /tmp/salle_src.glb
+blender -b --factory-startup -P tools/quartier/sport_sante.py -- --sortie /tmp/sport_src.glb
+blender -b --factory-startup -P tools/quartier/maison_associations.py -- --sortie /tmp/asso_src.glb
+```
+
+Outils communs : `tools/quartier/commun.py`. Ces modèles n'embarquent **aucune
+texture** : leurs matières s'appellent `surface:<nom>:<teinte>` et le moteur
+leur substitue la matière photographique partagée de la ville (`engine/keys.ts`,
+`adoptModel`), en gardant l'occlusion cuite. Chacun pèse 0,3 à 0,4 Mo.
+
+Compression : `gltf-transform optimize … --palette false` (sans quoi l'étape
+« palette » fond les matières sans texture et efface leurs noms), puis ETC1S
+en haute ; en basse, l'occlusion en 512.
+
+Pièges vécus : murs de 30 cm (faces intérieures à 30 cm de l'extérieur) : ce
+que le moteur pose contre un mur (écran, télé, affiches) doit être devant ;
+murs latéraux entre les façades et dalles entre les murs, jamais dans le même
+plan qu'une autre face (scintillement).

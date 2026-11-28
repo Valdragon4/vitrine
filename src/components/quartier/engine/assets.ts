@@ -24,6 +24,9 @@ export const SKY = {
 /** Modèle d'un bâtiment, selon la qualité. */
 export const MODELS = {
   bakery: { high: '/quartier/boulangerie.glb', low: '/quartier/boulangerie-basse.glb' },
+  cinema: { high: '/quartier/salle-des-fetes.glb', low: '/quartier/salle-des-fetes-basse.glb' },
+  sport: { high: '/quartier/sport-sante.glb', low: '/quartier/sport-sante-basse.glb' },
+  asso: { high: '/quartier/maison-associations.glb', low: '/quartier/maison-associations-basse.glb' },
 } as const;
 
 export function makeLoaders(renderer: THREE.WebGLRenderer) {

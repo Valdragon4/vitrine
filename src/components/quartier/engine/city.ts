@@ -573,6 +573,8 @@ function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 'high' |
     const density = Math.max(0, 1 - dist / R) * 2.2;
     if (rnd() > density) continue;
     const blockHalf = step / 2 - 4.5;
+    // emprises déjà bâties dans cet îlot : les immeubles des côtés voisins se rejoignent aux angles
+    const taken: [number, number, number, number][] = [];
     for (const side of [-1, 1]) for (const axis of [0, 1]) {
       let u = -blockHalf;
       while (u < blockHalf - 4) {
@@ -586,6 +588,10 @@ function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 'high' |
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry);
         const x = cx + lx, z = cz + lz;
         if (overlaps(x, z, Math.max(w, d) / 2, Math.max(w, d) / 2)) { u += w + 0.1; continue; }
+        // emprise réelle (w le long de la rue, d en profondeur) ; un immeuble ne chevauche jamais un autre
+        const hx = (axis ? w : d) / 2, hz = (axis ? d : w) / 2;
+        if (taken.some(([a, b, c, e]) => x - hx < c && x + hx > a && z - hz < e && z + hz > b)) { u += w + 0.1; continue; }
+        taken.push([x - hx - 0.05, z - hz - 0.05, x + hx + 0.05, z + hz + 0.05]);
         bodies.push(new THREE.Matrix4().compose(new THREE.Vector3(x, h / 2, z), q, new THREE.Vector3(w, h, d)));
         roofs.push(new THREE.Matrix4().compose(new THREE.Vector3(x, h, z), q, new THREE.Vector3(w, Math.min(3, d * 0.4), d)));
         colors.push(tints[Math.floor(rnd() * tints.length)]);

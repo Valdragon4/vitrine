@@ -406,22 +406,23 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   }).catch((err) => console.warn('Quartier : chantier modélisé indisponible, version simple gardée', err));
   loaders.gltf.loadAsync('/quartier/voitures.glb').then((g) => { if (alive) life.adoptCars(g.scene); })
     .catch((err) => console.warn('Quartier : voitures modélisées indisponibles, voitures simples gardées', err));
-  loaders.gltf.loadAsync(MODELS.bakery[quality]).then((g) => {
-    if (!alive) return;
-    city.keys.adopt.bakery?.(g.scene, (m) => {
-      const st = m as THREE.MeshStandardMaterial;
-      // reflets mesurés : verre, laiton et zinc du modèle sont trop lisses sous ce ciel lumineux
-      if (st.isMeshStandardMaterial) {
-        if (st.metalness > 0.5) st.roughness = Math.max(st.roughness, 0.35);
-        st.envMapIntensity = st.transparent ? 0.5 : 0.85;
-        if (st.transparent) st.roughness = Math.max(st.roughness, 0.1);
-        if (st.aoMap) st.aoMapIntensity = 0.8;
-      }
-      if (m.transparent) return; // vitres : toujours transparentes, hors du fondu des rayons X
-      m.transparent = transparentNow; m.depthWrite = !transparentNow;
-      city.fade.push(m);
-    });
-  }).catch((err) => console.warn('Quartier : modèle de la boulangerie indisponible, version procédurale gardée', err));
+  // bâtiments qu'on visite, modélisés : chacun remplace son enveloppe procédurale à l'arrivée
+  (Object.keys(MODELS) as (keyof typeof MODELS)[]).forEach((key) => {
+    loaders.gltf.loadAsync(MODELS[key][quality]).then((g) => {
+      if (!alive) return;
+      city.keys.adopt[key]?.(g.scene, (m) => {
+        const st = m as THREE.MeshStandardMaterial;
+        // reflets mesurés : verre, laiton et zinc des modèles sont trop lisses sous ce ciel lumineux
+        if (st.isMeshStandardMaterial && !st.userData.bakedAo) {
+          if (st.metalness > 0.5) st.roughness = Math.max(st.roughness, 0.35);
+          st.envMapIntensity = st.transparent ? 0.5 : 0.85;
+          if (st.transparent) st.roughness = Math.max(st.roughness, 0.1);
+          if (st.aoMap) st.aoMapIntensity = 0.8;
+        }
+        adoptMaterial(m);
+      });
+    }).catch((err) => console.warn(`Quartier : modèle « ${key} » indisponible, version procédurale gardée`, err));
+  });
 
   return {
     setXray(on) { xrayTarget = on ? 1 : 0; },

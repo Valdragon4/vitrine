@@ -15,7 +15,8 @@ export const KEYS = {
   /** Rue du Four, façade au sud. */
   bakery: { x: -10, z: 8.4, theta: 0, w: 7.4, d: 6.2 },
   /** Avenue des Sports, façade à l'est. */
-  sport: { x: 12.4, z: 8.6, theta: Math.PI / 2, w: 7.6, d: 6.2 },
+  // 6,8 m le long de la rue du Four : il tient dans son îlot (à 7,6 m, il débordait sur le trottoir)
+  sport: { x: 12.4, z: 8.0, theta: Math.PI / 2, w: 6.8, d: 6.2 },
   /** Rue des Associations, façade au nord : la salle des fêtes où passe l'Ecran Vagabond. */
   cinema: { x: 9, z: -8, theta: Math.PI, w: 12, d: 7 },
   /** Rue des Associations, façade au nord : la maison des associations. */

@@ -32,6 +32,30 @@ export type SurfaceUsers = Map<Surface, THREE.MeshStandardMaterial[]>;
 
 interface Loaders { ktx2: KTX2Loader; image: THREE.TextureLoader }
 
+/** Textures déjà chargées, pour les matériaux qui arrivent après (bâtiments modélisés). */
+const loaded = new Map<string, { diff: THREE.Texture; nor: THREE.Texture; arm: THREE.Texture }>();
+
+function dress(m: THREE.MeshStandardMaterial, name: string, t: { diff: THREE.Texture; nor: THREE.Texture; arm: THREE.Texture }) {
+  // l'herbe photographiée est jonchée de feuilles mortes : on la ramène vers le vert
+  if (name === 'grass') m.color.set('#a9c98a');
+  m.map = t.diff;
+  m.normalMap = t.nor;
+  m.normalScale.set(1, 1);
+  // ARM : occlusion (R), rugosité (G), métal (B) ; une occlusion cuite (bâtiment modélisé) reste en place
+  if (!m.userData.bakedAo) { m.aoMap = t.arm; m.aoMapIntensity = 0.8; }
+  m.roughnessMap = t.arm; m.roughness = 1;
+  m.metalnessMap = t.arm;
+  m.bumpMap = null;
+  m.needsUpdate = true;
+}
+
+/** Habille tout de suite un matériau arrivé après le chargement ; sinon, `applyPbr` s'en chargera. */
+export function dressLate(m: THREE.MeshStandardMaterial, name: string): boolean {
+  const t = loaded.get(name);
+  if (t) dress(m, name, t);
+  return !!t;
+}
+
 export async function applyPbr(tex: Textures, users: SurfaceUsers, loaders: Loaders, quality: 'high' | 'low', aniso: number, alive: () => boolean): Promise<void> {
   const high = quality === 'high';
   const base = high ? '/quartier/pbr/' : '/quartier/pbr/basse/';
@@ -55,19 +79,10 @@ export async function applyPbr(tex: Textures, users: SurfaceUsers, loaders: Load
     try {
       const [diff, nor, arm] = await Promise.all([load(name, 'diff', metres), load(name, 'nor', metres), load(name, 'arm', metres)]);
       if (!alive()) { [diff, nor, arm].forEach((t) => t.dispose()); return; }
-      for (const m of mats) {
-        // l'herbe photographiée est jonchée de feuilles mortes : on la ramène vers le vert
-        if (name === 'grass') m.color.set('#a9c98a');
-        m.map = diff;
-        m.normalMap = nor;
-        m.normalScale.set(1, 1);
-        // ARM : occlusion (R), rugosité (G), métal (B) — les cartes de three lisent ces canaux
-        m.aoMap = arm; m.aoMapIntensity = 0.8;
-        m.roughnessMap = arm; m.roughness = 1;
-        m.metalnessMap = arm;
-        m.bumpMap = null;
-        m.needsUpdate = true;
-      }
+      const t = { diff, nor, arm };
+      loaded.set(name, t);
+      // on relit la liste maintenant : des bâtiments modélisés ont pu s'y ajouter pendant le chargement
+      for (const m of users.get(surface!) ?? mats) dress(m, name, t);
     } catch (err) {
       console.warn(`Quartier : matière « ${name} » indisponible, texture peinte gardée`, err);
     }
