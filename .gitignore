@@ -58,3 +58,6 @@ next-env.d.ts
 # (faux positifs vérifiés) vivent dans .impeccable/config.json, qui est suivi.
 /.impeccable/config.local.json
 /.impeccable/review/
+
+# cache Python des scripts Blender
+__pycache__/
