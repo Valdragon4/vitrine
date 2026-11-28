@@ -21,6 +21,9 @@ export const SKY = {
   sunElevation: 29,
 };
 
+/** Passants MakeHuman (tools/quartier/passants.py), selon la qualité : un squelette `passant_<n>` par personnage. */
+export const PEOPLE = { high: '/quartier/passants.glb', low: '/quartier/passants-basse.glb' } as const;
+
 /** Modèle d'un bâtiment, selon la qualité. */
 export const MODELS = {
   bakery: { high: '/quartier/boulangerie.glb', low: '/quartier/boulangerie-basse.glb' },

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { copyPatch } from './shaders';
 
 /**
  * Compilation des shaders en arrière-plan, sans geler l'image.
@@ -29,7 +30,7 @@ export const breathe = () => new Promise<void>((r) => {
  * appels WebGL) prend quelques ms par programme, des centaines d'un bloc pour toute la ville.
  */
 async function compileInChunks(renderer: THREE.WebGLRenderer, camera: THREE.Camera, objects: THREE.Object3D[], targetScene: THREE.Scene,
-  target: THREE.WebGLRenderTarget | null, size = 32): Promise<void> {
+  target: THREE.WebGLRenderTarget | null, size = 8): Promise<void> {
   const jobs: Promise<unknown>[] = [];
   for (let i = 0; i < objects.length; i += size) {
     if (i) await breathe();
@@ -47,8 +48,7 @@ const shadowSide = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.
 /** Copie d'une matière avec un changement, mêmes réglages de compilation (grain des modèles, etc.). */
 export function variant<M extends THREE.Material>(m: M, change: (c: M) => void): M {
   const c = m.clone() as M;
-  c.onBeforeCompile = m.onBeforeCompile;
-  c.customProgramCacheKey = m.customProgramCacheKey;
+  copyPatch(m, c);   // mêmes retouches de shader (grain, découpe) : même programme que l'original
   change(c);
   return c;
 }
@@ -114,11 +114,18 @@ export function makeWarmup(renderer: THREE.WebGLRenderer, camera: THREE.Camera, 
         const inst = (mesh as THREE.InstancedMesh).isInstancedMesh === true;
         const col = inst && !!(mesh as THREE.InstancedMesh).instanceColor;
         const geo = mesh.geometry;
-        const sig = `${inst}|${col}|${Object.keys(geo.attributes).sort().join()}|${Object.keys(geo.morphAttributes).join()}`;
+        const sig = `${(mesh as THREE.SkinnedMesh).isSkinnedMesh === true}|${inst}|${col}|${Object.keys(geo.attributes).sort().join()}|${Object.keys(geo.morphAttributes).join()}`;
         const proxy = (group: THREE.Group, mat: THREE.Material, key: string) => {
           if (seen.has(key)) return;
           seen.add(key);
-          const p = inst ? new THREE.InstancedMesh(geo, mat, 1) : new THREE.Mesh(geo, mat);
+          const skin = (mesh as THREE.SkinnedMesh).isSkinnedMesh ? mesh as THREE.SkinnedMesh : null;
+          let p: THREE.Mesh;
+          if (skin) {
+            // personnages : même squelette, sinon le programme compilé n'aurait pas le skinning
+            const s = new THREE.SkinnedMesh(geo, mat);
+            s.bind(skin.skeleton, skin.bindMatrix);
+            p = s;
+          } else p = inst ? new THREE.InstancedMesh(geo, mat, 1) : new THREE.Mesh(geo, mat);
           if (col) (p as THREE.InstancedMesh).setColorAt(0, white);
           p.receiveShadow = mesh.receiveShadow;
           group.add(p);

@@ -132,3 +132,41 @@ Pièges vécus : murs de 30 cm (faces intérieures à 30 cm de l'extérieur) : c
 que le moteur pose contre un mur (écran, télé, affiches) doit être devant ;
 murs latéraux entre les façades et dalles entre les murs, jamais dans le même
 plan qu'une autre face (scintillement).
+
+## Passants (MakeHuman)
+
+Les passants et les personnages des bâtiments (boulangère, adhérents, passant
+au téléphone, bénévole) sont des humains MakeHuman, fabriqués par
+`tools/quartier/passants.py` avec MPFB 2 (extension Blender) et le pack
+`makehuman_system_assets_cc0` (CC0), sur valdragon2 :
+
+- MPFB installé comme extension de Blender 5.2 (`bl_ext.user_default.mpfb`) ;
+- le pack d'assets décompressé dans le dossier de données utilisateur de
+  l'extension : `~/.config/blender/5.2/extensions/.user/user_default/mpfb/data`
+  (et non `~/.config/blender/5.2/mpfb/data`, que MPFB ne lit pas).
+
+```bash
+# sans --factory-startup : l'extension MPFB doit être chargée
+blender -b -P tools/quartier/passants.py -- --sortie /tmp/passants_src.glb --planche /tmp/planche.png
+blender -b -P tools/quartier/passants.py -- --basse --sortie /tmp/passants-basse_src.glb
+# Node ≥ 20 (celui du système, 18, est trop ancien pour gltf-transform 4.5) et `ktx` dans le PATH
+PATH=~/.nvm/versions/node/v24.19.0/bin:~/bin:$PATH   sh tools/quartier/compresser-passants.sh /tmp/passants_src.glb /tmp/passants-basse_src.glb
+```
+
+Chaque personnage : corps allégé `proxy741`, yeux basse définition, tenue,
+chaussures, cheveux ; le corps caché sous les vêtements est retiré, chaque
+pièce simplifiée (haute ~4 200 triangles, basse ~2 400), puis tout est fusionné
+en **un seul maillage skinné** (squelette `game_engine`, 53 os) avec **une seule
+texture** : les UV des pièces sont rangées dans un atlas et la couleur (avec
+l'occlusion des vêtements) comme l'alpha des cheveux y sont cuits par Cycles.
+Haute : 8 personnages, atlas 1024 KTX2, 1,74 Mo. Basse : 4 personnages
+(`passant_0, 1, 2, 4`), atlas 512 WebP, 0,37 Mo. `--planche` rend tous les
+personnages côte à côte pour vérifier.
+
+Retouches : le logo MakeHuman des t-shirts féminins est recouvert avant
+cuisson (`RETOUCHES`). Aucune animation dans le fichier : le moteur oriente
+les os (`engine/people.ts`) — marche, exercices, assise, téléphone tenu en main
+(cinématique à deux os, main orientée, doigts refermés autour de la tranche).
+Le moteur choisit les rôles par nom (`passant_<n>`) : changer l'ordre de
+`PEOPLE` change qui joue quoi (`engine/keys.ts`, `person(…, model)`).
+

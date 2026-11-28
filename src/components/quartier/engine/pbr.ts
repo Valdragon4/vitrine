@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import type { Surface, Textures } from './textures';
 import { variant } from './warmup';
+import { patchShader } from './shaders';
 
 /**
  * Matériaux photographiques de toute la ville (Poly Haven, CC0 ; fabriqués par
@@ -44,21 +45,8 @@ const MEAN: Partial<Record<keyof Textures, number>> = {
 const GRAIN: Partial<Record<keyof Textures, number>> = { wood: 0.5 };
 
 function grain(m: THREE.MeshStandardMaterial, name: string) {
-  const mean = { value: MEAN[name as keyof Textures] ?? 0.25 };
-  const amount = { value: GRAIN[name as keyof Textures] ?? 1 };
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.grainMean = mean;
-    shader.uniforms.grainAmount = amount;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', 'uniform float grainMean;\nuniform float grainAmount;\nvoid main() {')
-      .replace('#include <map_fragment>', `#ifdef USE_MAP
-  vec4 sampledDiffuseColor = texture2D( map, vMapUv );
-  float grainV = clamp( dot( sampledDiffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) / grainMean, 0.0, 3.0 );
-  diffuseColor.rgb *= mix( 1.0, grainV, grainAmount );
-#endif`);
-  };
-  // un seul programme pour toutes les matières teintées : la moyenne passe en uniforme
-  m.customProgramCacheKey = () => 'grain';
+  // un seul programme pour toutes les matières teintées : moyenne et part du grain en uniformes
+  patchShader(m, { grain: { mean: { value: MEAN[name as keyof Textures] ?? 0.25 }, amount: { value: GRAIN[name as keyof Textures] ?? 1 } } });
 }
 
 /** Matériaux qui utilisent chaque surface (rempli par `city.ts` à la construction). */

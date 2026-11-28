@@ -35,6 +35,9 @@ Deux lectures du même endroit : « Le quartier » (ce que vit le client) et
 | `engine/life.ts` | Voitures, passants, oiseaux, fumée, nuages |
 | `engine/textures.ts` | Textures procédurales (enduit, brique, tuiles, ardoise, enrobé…) |
 | `engine/build.ts` | Géométries aux UV en mètres ; fusion des volumes statiques par matériau |
+| `engine/people.ts` | Personnages MakeHuman : clonage, os orientés par direction, prise en main |
+| `engine/warmup.ts` | Compilation des shaders en arrière-plan avant tout affichage ou changement |
+| `engine/shaders.ts` | Retouches de shader communes (grain des matières teintées, découpe d'une porte) |
 
 La télé du hall affiche `public/quartier/ecran-vagabond-site.jpg`, capture de
 la page d'accueil de la préproduction (1280 × 2160 réduits à 1024 × 1728) ; la
@@ -94,8 +97,14 @@ les virages.
 - Qualité basse automatique sur écran étroit ou mémoire faible ; `?qualite=basse`
   ou `?qualite=haute` la force. Sans paramètre, la qualité s'allège seule si
   les images dépassent 25 ms pendant deux secondes.
-- Voitures et passants instanciés ; chaque bâtiment visité est fusionné par
-  matériau. La ville alentour commence au bord du quartier, façades peintes.
+- Voitures instanciées ; passants MakeHuman skinnés (un appel de dessin par
+  personne), animés en orientant leurs os. Chaque bâtiment visité est fusionné
+  par matériau. La ville alentour commence au bord du quartier, façades peintes.
+- Aucun shader compilé pendant le rendu : chaque arrivée (première image,
+  matières, modèles, arbres, voitures, personnages) est compilée d'avance en
+  parallèle (`warmup.ts`) et ne s'affiche qu'une fois prête ; variantes
+  transparentes du passage sous la place préparées sur des copies. Une seule
+  carte d'ombre par image ; squelettes recalculés une fois par pose.
 
 ## Photoréalisme : la boulangerie pilote
 
@@ -137,7 +146,12 @@ navigateur) restent hors de ce dépôt public, sur valdragon2
 - Étendre le photoréalisme aux autres bâtiments visités (sport-santé, salle
   des fêtes, maison des associations), puis aux immeubles courants (module de
   fenêtre glTF, textures PBR partagées).
-- Personnages : les silhouettes en capsules détonnent à côté du modèle.
+- Personnages : animations encore simples (pas de marche à genoux souples ni
+  de visage animé) ; la boulangère n'a pas de tenue de travail (le pack n'en a
+  pas), seulement sa toque.
+- Salle des fêtes : réexporter le modèle avec le correctif de
+  `salle_des_fetes.py` (doublure de la façade percée à la porte) ; la découpe
+  du moteur deviendra alors inutile.
 - Poids : la boulangerie pèse 3,7 Mo, l'objectif était 1 Mo par bâtiment
   (géométrie encore lourde : UV métriques non quantifiables, pains nombreux).
 - Mesurer la fluidité sur un téléphone d'entrée de gamme.

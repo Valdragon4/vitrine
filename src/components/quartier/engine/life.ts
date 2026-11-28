@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Rnd } from './textures';
 import { parts, type Part } from './props';
+import { limbDir, makeBody, shinDir, type Body } from './people';
 
 /**
  * Silhouettes des voitures modélisées (tools/quartier/voitures.py) : longueur,
@@ -279,8 +280,42 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     torso: new THREE.Matrix4().makeTranslation(0, 1.12, 0),
     head: new THREE.Matrix4().makeTranslation(0, 1.58, 0),
   };
+  /** Passants MakeHuman (people.ts), une fois chargés : remplacent les silhouettes instanciées. */
+  let bodies: Body[] | null = null;
+  const dL = V(0, 0, 0), dR = V(0, 0, 0), sL = V(0, 0, 0), sR = V(0, 0, 0), aL = V(0, 0, 0), aR = V(0, 0, 0);
+  /**
+   * Prépare un passant MakeHuman par marcheur (modèles en alternance), dans `parent` (hors scène, le
+   * temps de compiler leurs shaders) ; l'échange a lieu à l'appel de la fonction rendue.
+   */
+  function adoptPeople(templates: THREE.Object3D[], parent: THREE.Object3D): () => void {
+    const made = peds.map((_, i) => makeBody(templates[i % templates.length]));
+    made.forEach((b) => parent.add(b.root));
+    return () => {
+      bodies = made;
+      Object.values(PD).forEach((im) => { im.visible = false; });
+      drawPeds(0, 0);
+    };
+  }
   function drawPeds(time: number, dt: number) {
     if (dt > 0) walk(dt);
+    if (bodies) {
+      peds.forEach((o, i) => {
+        const a = o.r.dir > 0 ? o.d : o.r.len - o.d, u = (((a / o.r.len) % 1) + 1) % 1;
+        o.r.c.getPointAt(u, pPos); o.r.c.getTangentAt(u, pTan);
+        if (o.r.dir < 0) pTan.negate();
+        const b = bodies![i];
+        b.root.position.set(pPos.x, 0.2 + Math.abs(Math.cos(o.walk + o.ph)) * 0.02 * Math.min(1, o.v), pPos.z);
+        b.root.rotation.y = Math.atan2(pTan.x, pTan.z);
+        b.root.scale.setScalar(o.s);
+        // pas : cuisses en opposition, bras en contre-temps, légèrement écartés du corps
+        const sw = Math.sin(o.walk + o.ph) * 0.42 * Math.min(1, o.v);
+        limbDir(-sw, 0, dL); limbDir(sw, 0, dR);
+        // chaque bras part à l'opposé de la jambe de son côté
+        limbDir(sw * 0.7, 0.12, aL); limbDir(-sw * 0.7, -0.12, aR);
+        b.pose({ thigh_l: dL, thigh_r: dR, calf_l: shinDir(dL, sL), calf_r: shinDir(dR, sR), upperarm_l: aL, upperarm_r: aR });
+      });
+      return;
+    }
     peds.forEach((o, i) => {
       const a = o.r.dir > 0 ? o.d : o.r.len - o.d, u = (((a / o.r.len) % 1) + 1) % 1;
       o.r.c.getPointAt(u, pPos); o.r.c.getTangentAt(u, pTan);
@@ -350,5 +385,5 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     }
     for (const c of clouds) { c.s.position.x += c.v * dt; if (c.s.position.x > 480) c.s.position.x = -480; }
   }
-  return { update, adoptCars };
+  return { update, adoptCars, adoptPeople };
 }

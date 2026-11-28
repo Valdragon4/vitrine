@@ -5,7 +5,8 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
-import { makeLoaders, MODELS, SKY, skyRotation } from './assets';
+import { makeLoaders, MODELS, PEOPLE, SKY, skyRotation } from './assets';
+import { prepareTemplates } from './people';
 import { applyPbr } from './pbr';
 import { loadProps } from './props';
 import { breathe, makeWarmup, variant, warmPasses } from './warmup';
@@ -73,7 +74,9 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   renderer.toneMappingExposure = 0.9;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
-  renderer.localClippingEnabled = true; // découpes des modèles (keys.ts, `cuts`)
+  // Une carte d'ombre par image : le composer appelle renderer.render plusieurs fois (scène, puis
+  // normales du GTAO) et three la recalculait à chaque appel, deux fois par image.
+  renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap est déprécié depuis three r18x
 
   const scene = new THREE.Scene();
@@ -389,6 +392,7 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
       for (const t of tags) { t.el.style.opacity = '0'; t.el.style.pointerEvents = 'none'; t.el.tabIndex = -1; }
     }
 
+    renderer.shadowMap.needsUpdate = true;
     composer.render(dt);
   }
   // Shaders compilés en arrière-plan avant tout affichage (voir warmup.ts) : la première image
@@ -448,6 +452,16 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     const show = life.adoptCars(g.scene, cars);
     return stage(cars, () => { scene.add(cars); show(); });
   })).catch((err) => console.warn('Quartier : voitures modélisées indisponibles, voitures simples gardées', err));
+  // passants et personnages des bâtiments, MakeHuman : à la place des silhouettes simples
+  track(loaders.gltf.loadAsync(PEOPLE[quality]).then((g) => {
+    if (!alive) return;
+    const templates = prepareTemplates(g.scene, quality === 'high');
+    if (!templates.length) throw new Error('aucun personnage');
+    const crowd = new THREE.Group();
+    const showStreet = life.adoptPeople(templates, crowd);
+    const showKeys = city.keys.adoptPeople(templates, crowd);
+    return stage(crowd, () => { showStreet(); scene.add(crowd); showKeys(); });
+  })).catch((err) => console.warn('Quartier : personnages modélisés indisponibles, silhouettes gardées', err));
   // bâtiments qu'on visite, modélisés : chacun remplace son enveloppe procédurale à l'arrivée
   (Object.keys(MODELS) as (keyof typeof MODELS)[]).forEach((key) => {
     track(loaders.gltf.loadAsync(MODELS[key][quality]).then((g) => {

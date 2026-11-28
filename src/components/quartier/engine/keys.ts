@@ -4,6 +4,8 @@ import { KEYS, type Footprint, type KeyName } from './layout';
 import { akhDesktop, alhpiDesktop, alhpiPhone, coucouPhone, darkScreen, ordelyTablet, projection, type Screen } from './screens';
 import { plateTexture, stripeTexture, type Rnd, type Surface, type Textures } from './textures';
 import { dressLate } from './pbr';
+import { patchShader } from './shaders';
+import { limbDir, makeBody, shinDir, type Body, type Pose } from './people';
 
 /**
  * Les quatre bâtiments qu'on visite, chacun avec sa silhouette, une vraie
@@ -24,18 +26,6 @@ type Mat = THREE.MeshStandardMaterial;
 /** Boîte où certaines matières d'un modèle ne s'affichent pas (repère du bâtiment, en mètres). */
 interface Cut { min: [number, number, number]; max: [number, number, number]; mats: string[] }
 
-/**
- * Plans de découpe d'une boîte, pour `clipIntersection` : three n'efface un fragment que s'il est
- * du côté négatif de tous les plans, c'est-à-dire dans la boîte. Normales vers l'extérieur.
- */
-function boxCut(c: Cut, toWorld: THREE.Matrix4): THREE.Plane[] {
-  const [x0, y0, z0] = c.min, [x1, y1, z1] = c.max;
-  return [
-    new THREE.Plane(new THREE.Vector3(1, 0, 0), -x1), new THREE.Plane(new THREE.Vector3(-1, 0, 0), x0),
-    new THREE.Plane(new THREE.Vector3(0, 1, 0), -y1), new THREE.Plane(new THREE.Vector3(0, -1, 0), y0),
-    new THREE.Plane(new THREE.Vector3(0, 0, 1), -z1), new THREE.Plane(new THREE.Vector3(0, 0, -1), z0),
-  ].map((p) => p.applyMatrix4(toWorld));
-}
 
 /**
  * UV0 en mètres, projection plane selon la normale de chaque sommet : l'équivalent de `metric_uv`
@@ -86,6 +76,11 @@ export interface Keys {
   /** Remplace l'enveloppe procédurale d'un bâtiment par un modèle (glTF), en gardant ce qui vit. */
   /** Prépare l'adoption d'un modèle (matières, UV) ; la fonction rendue l'affiche à la place de l'enveloppe. */
   adopt: Partial<Record<KeyName, (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => () => void>>;
+  /**
+   * Personnages MakeHuman (people.ts) à la place des silhouettes simples : corps préparés dans
+   * `parent` (hors scène, le temps de compiler), mis en place à l'appel de la fonction rendue.
+   */
+  adoptPeople(templates: THREE.Object3D[], parent: THREE.Object3D): () => void;
 }
 
 const ID = new THREE.Matrix4();
@@ -167,7 +162,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
    * (`keep` : écrans, affiches, faisceau…) reste. Les matières `surface:<nom>:<teinte>` du modèle
    * deviennent les matières photographiques partagées de la ville, en gardant l'occlusion cuite.
    * `cuts` : boîtes (repère du bâtiment) où les matières nommées ne s'affichent pas, pour ouvrir un
-   * passage qu'un modèle déjà exporté bouche (voir `boxCut`).
+   * passage qu'un modèle déjà exporté bouche (voir `shaders.ts`).
    */
   const adoptModel = (group: THREE.Group, keep: Set<THREE.Object3D>, cuts: Cut[] = []) => (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => {
     root.updateMatrixWorld(true);
@@ -207,7 +202,12 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
           m.aoMap = ao; m.aoMapIntensity = 1; m.userData.bakedAo = true;
         }
         const cut = cuts.find((c) => c.mats.includes(mat.name));
-        if (cut) { m.clippingPlanes = boxCut(cut, group.matrixWorld); m.clipIntersection = true; }
+        if (cut) {
+          patchShader(m, { cut: {
+            inv: { value: group.matrixWorld.clone().invert() },
+            min: { value: new THREE.Vector3(...cut.min) }, max: { value: new THREE.Vector3(...cut.max) },
+          } });
+        }
         dressLate(m, name);
         onMaterial(m);
         return m;
@@ -226,7 +226,18 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
   const headG = new THREE.SphereGeometry(0.12, 16, 12);
   const limbG = new THREE.CapsuleGeometry(0.065, 0.5, 3, 8); limbG.translate(0, -0.3, 0);
   const legG = new THREE.CapsuleGeometry(0.075, 0.55, 3, 8); legG.translate(0, -0.33, 0);
-  function person(top: string, bottom: string, seated = false) {
+  /** Personnages simples, et le modèle MakeHuman qui les remplacera (`passant_<n>`, voir passants.py). */
+  const people: { p: ReturnType<typeof person>; seated: boolean; model: number[]; body?: Body;
+    /** téléphone tenu en main : objet (enfant du groupe du personnage), dimensions, coude vers `pole` */
+    hold?: { side: 'l' | 'r'; obj: THREE.Object3D; w: number; h: number; d: number; pole: THREE.Vector3 } }[] = [];
+  const silhouette = new Set<THREE.BufferGeometry>([torsoG, headG, limbG, legG]);
+  /** `model` : modèles préférés (passants.py), le premier disponible et pas déjà pris l'emporte. */
+  function person(top: string, bottom: string, seated = false, model: number | number[] = 0) {
+    const p = simplePerson(top, bottom, seated);
+    people.push({ p, seated, model: Array.isArray(model) ? model : [model] });
+    return p;
+  }
+  function simplePerson(top: string, bottom: string, seated: boolean) {
     const g = new THREE.Group();
     const topM = cloth(top), botM = cloth(bottom), skin = skinTones[Math.floor(rnd() * skinTones.length)];
     const dy = seated ? -0.3 : 0;
@@ -300,9 +311,10 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     b.box(ID, woodDark, 5.6, 2.2, 0.4, 0, 1.1, -d / 2 + t + 0.2);
     for (let r = 0; r < 4; r++) for (let i = 0; i < 9; i++) b.add(r % 2 ? round : loaf, bread[(i + r) % 4], place(-2 + i * 0.5, 0.45 + r * 0.5, -d / 2 + t + 0.45), false);
     b.box(ID, solid('#2b2f2c', { roughness: 0.9 }), 2.4, 0.7, 0.04, 0, 2.7, -d / 2 + t + 0.03, false);
-    const baker = person('#f4efe6', '#3b3b40');
+    const baker = person('#f4efe6', '#3b3b40', false, 2);
     baker.g.position.set(-1.3, 0.08, -1.05); group.add(baker.g);
-    mesh(baker.g, new THREE.CylinderGeometry(0.15, 0.13, 0.22, 16), cloth('#f4efe6'), 0, 1.8, 0);
+    // toque : posée sur la tête du personnage modélisé, quelle que soit sa taille (adoptPeople)
+    mesh(baker.g, new THREE.CylinderGeometry(0.15, 0.13, 0.22, 16), cloth('#f4efe6'), 0, 1.8, 0).userData.onHead = true;
     // la tablette Ordely, sur son support au bout du comptoir, tournée vers la porte
     const stand = mesh(group, boxUV(0.08, 0.1, 0.08), dark, 0.4, 1.1, 0.08, false);
     const tablet = device(group, 0.27, 0.185, 0.012, screens.ordely, 0.01);
@@ -350,7 +362,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     // adhérents : sur leur tapis, téléphone posé à côté
     const gymPhones: THREE.Group[] = [];
     const gym = [0, 1, 2].map((i) => {
-      const p = person(pick(['#2f5d50', '#7b3a35', '#14306a', '#6b4a6b']), '#1f2a38');
+      const p = person(pick(['#2f5d50', '#7b3a35', '#14306a', '#6b4a6b']), '#1f2a38', false, [[7, 4], [1], [4, 0]][i]);
       p.g.position.set(-2.4 + i * 1.6, 0.12, -0.7); group.add(p.g);
       const ph = device(group, 0.075, 0.155, 0.009, screens.coucouMini, 0.004);
       ph.g.position.set(-2.0 + i * 1.6, 0.13, 0.55); ph.g.rotation.x = -Math.PI / 2; gymPhones.push(ph.g);
@@ -358,13 +370,15 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     });
     finish(group, b);
     // le passant devant la baie : il marche vers le nord, s'arrête, lit sa notification
-    const passer = person('#c6a64a', '#2c3e50');
+    const passer = person('#c6a64a', '#2c3e50', false, 0);
     // au milieu du trottoir intérieur, que les marcheurs laissent aux scènes
     passer.g.position.set(16.3, 0.06, 7.4); passer.g.rotation.y = Math.PI; scene.add(passer.g);
     passer.armR.rotation.x = -1.1; passer.armR.rotation.z = 0.25;
     const ph = device(passer.g, 0.075, 0.155, 0.009, screens.coucou, 0.004);
     // tenu devant soi : écran tourné vers le visage, haut du téléphone incliné vers l'avant
     ph.g.position.set(0.17, 1.3, 0.36); ph.g.rotation.set(-0.6435, Math.PI, 0, 'YXZ');
+    // modélisé, il le tient vraiment : main gauche (côté +x), coude vers le bas et l'extérieur
+    people[people.length - 1].hold = { side: 'l', obj: ph.g, w: 0.075, h: 0.155, d: 0.009, pole: new THREE.Vector3(0.7, -1, -0.2) };
     return {
       kb: { group, chimney: clock, x: K.x, z: K.z, light: world(group, 0, 3.4, 0.5), tag: world(group, 0, H + 3.2, 0) },
       passerFocus: focusOf(ph.screen, 0.145), passer, gym, bird,
@@ -543,7 +557,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     const monitor = new THREE.Group(); monitor.position.set(-0.6, 1.24, -0.76); monitor.rotation.x = -0.08; group.add(monitor);
     mesh(monitor, new THREE.BoxGeometry(0.6, 0.39, 0.03), plast, 0, 0, 0);
     const akhScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.576, 0.36), screens.akh.material); akhScreen.position.z = 0.0155; monitor.add(akhScreen);
-    const volunteer = person('#6b4a6b', '#1f2a38', true);
+    const volunteer = person('#6b4a6b', '#1f2a38', true, 5);
     volunteer.g.position.set(-1.25, 0.06, -0.25); volunteer.g.rotation.y = 0.9; group.add(volunteer.g);
     volunteer.armL.rotation.x = volunteer.armR.rotation.x = -1.2;
     // bureau d'ALHPI, contre le mur est : portable et téléphone tournés vers la pièce
@@ -570,11 +584,36 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
   function pick<T>(a: T[]): T { return a[Math.floor(rnd() * a.length)]; }
 
   let lastDraw = -1;
+  const gx = new THREE.Vector3(), gy = new THREE.Vector3(), gz = new THREE.Vector3(), gd = new THREE.Vector3(), gf = new THREE.Vector3(), ga = new THREE.Vector3();
+  const pose = { upperarm_l: new THREE.Vector3(), upperarm_r: new THREE.Vector3(), thigh_l: new THREE.Vector3(), thigh_r: new THREE.Vector3(), calf_l: new THREE.Vector3(), calf_r: new THREE.Vector3() };
   const passerStop = sport.passer.g.position.z;
   return {
     buildings: { bakery: bakery.kb, sport: sport.kb, cinema: cinema.kb, asso: asso.kb },
     adopt: { bakery: bakery.adopt, cinema: cinema.adopt, sport: sport.adopt, asso: asso.adopt },
     focus: { tablet: bakery.tablet, passer: sport.passerFocus, tv: cinema.tv, film: cinema.film, akh: asso.akh, alhpi: asso.alhpi, alhpiPhone: asso.alhpiPhone },
+    adoptPeople(templates, parent) {
+      // modèle choisi par son nom (passants.py) : le premier préféré présent et libre ; sinon un autre libre
+      const byName = new Map(templates.map((t) => [t.name, t]));
+      const used = new Set<THREE.Object3D>();
+      const made = people.map((e) => {
+        const t = e.model.map((n) => byName.get(`passant_${n}`)).find((x) => x && !used.has(x))
+          ?? templates.find((x) => !used.has(x)) ?? templates[e.model[0] % templates.length];
+        used.add(t);
+        return makeBody(t);
+      });
+      made.forEach((b) => parent.add(b.root));
+      return () => people.forEach((e, i) => {
+        const b = made[i];
+        // assis : hanches à la hauteur de celles de la silhouette (0,5 m), au bord de la chaise
+        if (e.seated) b.root.position.y = 0.5 - b.hipY;
+        e.p.g.add(b.root);
+        e.p.g.children.forEach((c) => {
+          if ((c as THREE.Mesh).isMesh && silhouette.has((c as THREE.Mesh).geometry)) c.visible = false;
+          if (c.userData.onHead) c.position.y = b.headTop + 0.06;
+        });
+        e.body = b;
+      });
+    },
     update(s, time, dt, T) {
       bakery.baker.g.rotation.y = Math.sin(time * 0.7) * 0.6;
       bakery.baker.armR.rotation.x = -0.6 - Math.abs(Math.sin(time * 1.3)) * 0.4;
@@ -602,6 +641,33 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
       cinema.tvTex.offset.y = (2 / 3) * (1 - ease(T.tv / 7));
       cinema.beamM.opacity = 0.05 * ease(T.film / 0.8);
       asso.volunteer.armR.rotation.x = -1.2 + Math.max(0, Math.sin(time * 6)) * 0.12 * (T.sms > 0 && T.sms < 0.6 ? 1 : 0);
+
+      // personnages MakeHuman : les membres des silhouettes (masquées) orientent les os.
+      // Silhouette : bras « R » et jambe « R » en +x, côté gauche anatomique (os `_l`).
+      for (const e of people) {
+        if (!e.body) continue;
+        const { armL, armR, legL, legR, head } = e.p;
+        const tl = limbDir(legR.rotation.x, legR.rotation.z, pose.thigh_l), tr = limbDir(legL.rotation.x, legL.rotation.z, pose.thigh_r);
+        const pp: Pose = {
+          upperarm_l: limbDir(armR.rotation.x, armR.rotation.z + 0.1, pose.upperarm_l),
+          upperarm_r: limbDir(armL.rotation.x, armL.rotation.z - 0.1, pose.upperarm_r),
+          thigh_l: tl, thigh_r: tr, calf_l: shinDir(tl, pose.calf_l), calf_r: shinDir(tr, pose.calf_r),
+          headPitch: head.rotation.x,
+        };
+        if (e.hold) {
+          // repère du téléphone : x en largeur, y en longueur, z sort de l'écran (vers le visage)
+          const { obj, w, h, d, side } = e.hold;
+          const ax = gx.set(1, 0, 0).applyQuaternion(obj.quaternion), ay = gy.set(0, 1, 0).applyQuaternion(obj.quaternion);
+          const az = gz.set(0, 0, 1).applyQuaternion(obj.quaternion);
+          // paume contre le dos, un peu au-delà du milieu : les jointures arrivent sur la tranche opposée
+          // à l'épaule et les doigts la contournent, sans passer devant l'écran (mesuré : main_pos)
+          const across = gd.copy(ax).multiplyScalar((ax.x > 0) === (side === 'l') ? -1 : 1);
+          const fingers = gf.copy(across).multiplyScalar(0.8).addScaledVector(ay, 0.45).normalize();
+          const at = ga.copy(obj.position).addScaledVector(az, -(d / 2 + 0.008)).addScaledVector(ay, -h * 0.15).addScaledVector(across, w * 0.08);
+          e.body.grip(side, at, fingers, az, e.hold.pole, 0.65, pp);
+        }
+        e.body.pose(pp);
+      }
 
       // écrans : redessinés seulement près de leur chapitre, 24 fois par seconde au plus
       if (dt > 0 && time - lastDraw < 1 / 24) return;

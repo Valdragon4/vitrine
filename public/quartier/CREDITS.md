@@ -20,4 +20,5 @@ obligation d'attribution ; on les cite quand même.
 | `arbres*.glb` : écorce | Poly Haven, « Bark Brown 02 » | Rob Tuytel | CC0 |
 | `arbres*.glb`, `mobilier*.glb` : géométrie | modélisés par script (`tools/quartier/arbres.py`, `mobilier.py`) | — | — |
 | `ecrans/` | captures des vraies applications (Ordely, Akhilleus SMS, messagerie d'ALHPI) avec des données fictives ; notification d'Akoucou redessinée avec son icône | — | — |
+| `passants*.glb` | humains, vêtements, chaussures, cheveux, peaux : pack « makehuman_system_assets_cc0 » ; assemblés avec MPFB 2 et simplifiés par `tools/quartier/passants.py` (logo des t-shirts retiré) | communauté MakeHuman | CC0 |
 | `voitures.glb`, `chantier*.glb` : géométrie | modélisés par script (`tools/quartier/voitures.py`, `chantier.py`) ; matières du chantier : Poly Haven (Concrete Floor 02, Red Brick 03, Wood Cabinet Worn Long) | — | CC0 |
