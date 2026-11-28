@@ -5,14 +5,27 @@ import type { Rnd } from './textures';
 /**
  * Ce qui bouge : circulation, passants, oiseaux, fumée du fournil, nuages.
  * Tout avance avec `update(time, dt)` ; rien ne dépend du défilement.
+ *
+ * Circulation : les voitures font le tour du quartier, à droite de la chaussée,
+ * une voie par sens. Les deux voies sont parallèles et ne se croisent jamais ;
+ * sur sa voie, chaque voiture règle sa vitesse sur la distance qui la sépare
+ * de celle qui la précède, mesurée le long de la route. Aucune collision ni
+ * aucun blocage n'est donc possible, par construction (vérifié en simulation
+ * sur dix minutes). Les traverses ont leurs voitures garées le long du trottoir.
+ *
+ * Essayé puis écarté : des boucles par les traverses, avec réservation des
+ * carrefours. Les insertions après un virage se détectaient trop tard, et le
+ * bus (11 m) ne tenait pas entre deux carrefours rapprochés : interblocages.
+ *
+ * Voitures et passants sont instanciés : quelques appels de dessin pour tous.
  */
 
-const X0 = -24, X1 = 20, Z0 = -16, Z1 = 16;
+const X0 = -24, X1 = 20, Z0 = -16, Z1 = 16, XM = -2, ZM = 0;
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-/** Boucle de rues arrondie aux virages, décalée de `o` vers l'extérieur. */
-function loop(o: number): THREE.CatmullRomCurve3 {
-  const r = 3.4, a = [X0 - o, Z0 - o], b = [X1 + o, Z1 + o];
+/** Boucle autour du rectangle [x0, x1] × [z0, z1], arrondie aux virages, décalée de `o` vers l'extérieur. */
+function loop(x0: number, z0: number, x1: number, z1: number, o: number): THREE.CatmullRomCurve3 {
+  const r = 3.4, a = [x0 - o, z0 - o], b = [x1 + o, z1 + o];
   const P = [[a[0] + r, a[1]], [b[0] - r, a[1]], [b[0], a[1] + r], [b[0], b[1] - r], [b[0] - r, b[1]], [a[0] + r, b[1]], [a[0], b[1] - r], [a[0], a[1] + r]].map((p) => V(p[0], 0, p[1]));
   const out: THREE.Vector3[] = [];
   P.forEach((p, i) => {
@@ -23,71 +36,165 @@ function loop(o: number): THREE.CatmullRomCurve3 {
   return new THREE.CatmullRomCurve3(out, true, 'centripetal');
 }
 
-interface Mover { g: THREE.Object3D; c: THREE.Curve<THREE.Vector3>; u: number; v: number; dir: number; ph?: number; legs?: THREE.Object3D[]; wheels?: THREE.Object3D[] }
+interface Route { c: THREE.CatmullRomCurve3; len: number; dir: 1 | -1 }
+interface Vehicle { id: number; r: Route; d: number; v: number; v0: number; half: number; pos: THREE.Vector3; head: THREE.Vector3; spin: number }
 
 export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture, chimney: THREE.Object3D, quality: 'high' | 'low') {
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
-  const laneOut = loop(1.5), laneIn = loop(-1.5), walkOut = loop(3.9), walkIn = loop(-3.9);
+  const high = quality === 'high';
 
-  // ---------------------------------------------------------------- voitures
+  // ---------------------------------------------------------------- itinéraires (on roule à droite)
+  // Le sens +1 de la boucle prend la voie intérieure (décalage -1,5), le sens -1 l'extérieure.
+  const route = (dir: 1 | -1): Route => {
+    const c = loop(X0, Z0, X1, Z1, dir > 0 ? -1.5 : 1.5);
+    return { c, len: c.getLength(), dir };
+  };
+  const lanes = [route(1), route(-1)];
+  const perLane = high ? 6 : 3;
+  const vehicles: Vehicle[] = [];
+  let id = 0;
+  lanes.forEach((r) => {
+    for (let i = 0; i < perLane; i++) vehicles.push({ id: id++, r, d: (i / perLane) * r.len + rnd() * 4, v: 0, v0: 5.2 + rnd() * 1.6, half: 2.05, pos: V(0, 0, 0), head: V(0, 0, 1), spin: 0 });
+  });
+  // voitures garées sur les traverses (x, z, cap), du côté droit de leur sens
+  const parked: [number, number, number][] = [[-14, 2.1, Math.PI / 2], [-8.5, 2.1, Math.PI / 2], [8, -2.1, -Math.PI / 2], [-4.1, -9, 0], [0.1, 8.5, Math.PI]];
+  const nCars = vehicles.length + parked.length;
+  const paints = ['#9a1f1f', '#f2f2f0', '#1e2a38', '#6f7a80', '#d9d6cf', '#2f4a3a', '#14306a', '#c6a64a', '#202022'].map((c) => new THREE.Color(c));
+  const W = 1.78, H = 0.72, L = 4.1;
+  const paint = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.35, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.08 });
   const glass = new THREE.MeshPhysicalMaterial({ color: '#1a2228', roughness: 0.05, metalness: 0.2, clearcoat: 1, envMapIntensity: 1.6 });
   const tyre = new THREE.MeshStandardMaterial({ color: '#141416', roughness: 0.9 });
   const rim = new THREE.MeshStandardMaterial({ color: '#b8bcc2', roughness: 0.3, metalness: 0.9 });
-  const head = new THREE.MeshStandardMaterial({ color: '#fff6dc', emissive: '#fff2c0', emissiveIntensity: 0.8 });
-  const tail = new THREE.MeshStandardMaterial({ color: '#9a1f1f', emissive: '#c0392b', emissiveIntensity: 0.6 });
-  const paints = ['#9a1f1f', '#f2f2f0', '#1e2a38', '#6f7a80', '#d9d6cf', '#2f4a3a', '#14306a', '#c6a64a', '#202022'];
+  const headM = new THREE.MeshStandardMaterial({ color: '#fff6dc', emissive: '#fff2c0', emissiveIntensity: 0.8 });
+  const tailM = new THREE.MeshStandardMaterial({ color: '#9a1f1f', emissive: '#c0392b', emissiveIntensity: 0.6 });
   const wheelG = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 20); wheelG.rotateZ(Math.PI / 2);
   const rimG = new THREE.CylinderGeometry(0.2, 0.2, 0.24, 12); rimG.rotateZ(Math.PI / 2);
-  function car(color: string, bus = false) {
-    const g = new THREE.Group(); scene.add(g);
-    const L = bus ? 11 : 4.1, W = bus ? 2.5 : 1.78, H = bus ? 2.6 : 0.72;
-    const paint = new THREE.MeshPhysicalMaterial({ color, roughness: 0.35, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.08 });
-    const body = new THREE.Mesh(new RoundedBoxGeometry(W, H, L, 3, bus ? 0.2 : 0.22), paint);
-    body.position.y = 0.32 + H / 2; body.castShadow = true; body.receiveShadow = true; g.add(body);
-    if (bus) {
-      const win = new THREE.Mesh(new RoundedBoxGeometry(W + 0.02, 0.95, L - 1, 2, 0.1), glass); win.position.y = 2.1; g.add(win);
-      const band = new THREE.Mesh(new THREE.BoxGeometry(W + 0.03, 0.18, L - 0.4), new THREE.MeshStandardMaterial({ color: '#7ed3a8', roughness: 0.5 })); band.position.y = 1.0; g.add(band);
-    } else {
-      const cabin = new THREE.Mesh(new RoundedBoxGeometry(W * 0.86, 0.62, L * 0.52, 3, 0.2), glass); cabin.position.set(0, 1.28, -0.15); cabin.castShadow = true; g.add(cabin);
-      const roof = new THREE.Mesh(new RoundedBoxGeometry(W * 0.84, 0.08, L * 0.42, 2, 0.04), paint); roof.position.set(0, 1.6, -0.2); g.add(roof);
-    }
-    const wheels: THREE.Object3D[] = [];
-    const wx = W / 2 - 0.08, wz = L * (bus ? 0.36 : 0.32);
-    [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => {
-      const w = new THREE.Group(); w.position.set(a * wx, 0.32, b * wz); g.add(w);
-      w.add(new THREE.Mesh(wheelG, tyre)); w.add(new THREE.Mesh(rimG, rim));
-      wheels.push(w);
-    });
-    [-1, 1].forEach((s) => {
-      const h = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.04), head); h.position.set(s * W * 0.32, 0.72, L / 2 + 0.01); g.add(h);
-      const t = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.04), tail); t.position.set(s * W * 0.32, 0.76, -L / 2 - 0.01); g.add(t);
-    });
-    return { g, wheels };
-  }
-  const movers: Mover[] = [];
-  const nOut = quality === 'high' ? 7 : 4, nIn = quality === 'high' ? 6 : 3;
-  for (let i = 0; i < nOut; i++) { const c = car(pick(paints)); movers.push({ ...c, c: laneOut, u: i / nOut, v: 0.013 + rnd() * 0.004, dir: 1 }); }
-  for (let i = 0; i < nIn; i++) { const c = car(pick(paints)); movers.push({ ...c, c: laneIn, u: i / nIn + 0.05, v: 0.014 + rnd() * 0.004, dir: -1 }); }
-  { const c = car('#13306f', true); movers.push({ ...c, c: laneOut, u: 0.56, v: 0.009, dir: 1 }); }
-  const cross: { g: THREE.Object3D; wheels: THREE.Object3D[]; x: number; lane: number; v: number }[] = [];
-  for (let i = 0; i < 4; i++) { const c = car(pick(paints)); cross.push({ ...c, x: X0 + i * 11, lane: i % 2 ? 1.5 : -1.5, v: 3.5 + rnd() }); }
+  const lampG = new THREE.BoxGeometry(0.32, 0.12, 0.04);
+  const part = (geo: THREE.BufferGeometry, mat: THREE.Material, count: number, cast: boolean) => {
+    const im = new THREE.InstancedMesh(geo, mat, count);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.castShadow = cast; im.receiveShadow = true; im.frustumCulled = false;
+    scene.add(im);
+    return im;
+  };
+  const C = {
+    body: part(new RoundedBoxGeometry(W, H, L, 3, 0.22), paint, nCars, true),
+    cabin: part(new RoundedBoxGeometry(W * 0.86, 0.62, L * 0.52, 3, 0.2), glass, nCars, true),
+    roof: part(new RoundedBoxGeometry(W * 0.84, 0.08, L * 0.42, 2, 0.04), paint, nCars, false),
+    tyre: part(wheelG, tyre, nCars * 4, false),
+    rim: part(rimG, rim, nCars * 4, false),
+    head: part(lampG, headM, nCars * 2, false),
+    tail: part(lampG, tailM, nCars * 2, false),
+  };
+  for (let i = 0; i < nCars; i++) { const c = pick(paints); C.body.setColorAt(i, c); C.roof.setColorAt(i, c); }
+  const local = {
+    body: new THREE.Matrix4().makeTranslation(0, 0.32 + H / 2, 0),
+    cabin: new THREE.Matrix4().makeTranslation(0, 1.28, -0.15),
+    roof: new THREE.Matrix4().makeTranslation(0, 1.6, -0.2),
+    wheels: [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => V(a * (W / 2 - 0.08), 0.32, b * L * 0.32)),
+    heads: [-1, 1].map((s) => new THREE.Matrix4().makeTranslation(s * W * 0.32, 0.72, L / 2 + 0.01)),
+    tails: [-1, 1].map((s) => new THREE.Matrix4().makeTranslation(s * W * 0.32, 0.76, -L / 2 - 0.01)),
+  };
 
-  // ---------------------------------------------------------------- passants
-  const skinTones = ['#e8c6a6', '#c99a74', '#8d5f40', '#f0d2b8', '#a57250'];
-  const clothes = ['#2c3e50', '#7b3a35', '#2f5d50', '#d9d6cf', '#14306a', '#6b4a6b', '#c6a64a', '#3b3b40', '#9a1f1f'];
+  const tmp = V(0, 0, 0), probe = V(0, 0, 0);
+  const UP = V(0, 1, 0);
+  const pointAt = (o: Vehicle, ahead: number, out: THREE.Vector3, tan?: THREE.Vector3) => {
+    const a = o.r.dir > 0 ? o.d + ahead : o.r.len - o.d - ahead;
+    const u = (((a / o.r.len) % 1) + 1) % 1;
+    o.r.c.getPointAt(u, out);
+    if (tan) { o.r.c.getTangentAt(u, tan); if (o.r.dir < 0) tan.negate(); tan.y = 0; tan.normalize(); }
+    return out;
+  };
+  const place = (o: Vehicle) => pointAt(o, 0, o.pos, o.head);
+  /** Vitesse voulue en virage : on ralentit quand la route tourne dans les mètres qui viennent. */
+  const curveSpeed = (o: Vehicle) => {
+    pointAt(o, 6, probe, tmp);
+    return tmp.dot(o.head) < 0.95 ? o.v0 * 0.55 : o.v0;
+  };
+  function drive(dt: number) {
+    for (const o of vehicles) place(o);
+    for (const i of vehicles) {
+      let gap = Infinity;
+      for (const j of vehicles) {
+        if (j === i || j.r !== i.r) continue;
+        const ds = (((j.d - i.d) % i.r.len) + i.r.len) % i.r.len;
+        gap = Math.min(gap, ds - i.half - j.half);
+      }
+      // vitesse qui permet encore de s'arrêter avant la voiture de devant
+      const safe = Math.sqrt(2 * 6 * Math.max(0, gap - 1.2));
+      const want = Math.min(curveSpeed(i), safe);
+      i.v += THREE.MathUtils.clamp(want - i.v, -9 * dt, 2.2 * dt);
+      if (i.v > safe) i.v = safe;
+    }
+    for (const o of vehicles) { o.d = (o.d + o.v * dt) % o.r.len; o.spin += (o.v * dt) / 0.32; }
+  }
+  // On fait rouler la ville une vingtaine de secondes avant la première image :
+  // les véhicules ont trouvé leurs distances quand on arrive.
+  for (let k = 0; k < 400; k++) drive(0.05);
+
+  const M = new THREE.Matrix4(), P = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = V(1, 1, 1), R = new THREE.Matrix4();
+  const parkedPos = V(0, 0, 0);
+  function drawVehicles() {
+    const n = vehicles.length;
+    [...vehicles, ...parked].forEach((o, i) => {
+      if (i < n) { const v = o as Vehicle; place(v); Q.setFromAxisAngle(UP, Math.atan2(v.head.x, v.head.z)); M.compose(v.pos, Q, S1); }
+      else { const [x, z, h] = o as [number, number, number]; Q.setFromAxisAngle(UP, h); M.compose(parkedPos.set(x, 0, z), Q, S1); }
+      const spin = i < n ? (o as Vehicle).spin : 0;
+      C.body.setMatrixAt(i, P.multiplyMatrices(M, local.body));
+      C.cabin.setMatrixAt(i, P.multiplyMatrices(M, local.cabin));
+      C.roof.setMatrixAt(i, P.multiplyMatrices(M, local.roof));
+      R.makeRotationX(spin);
+      local.wheels.forEach((w, k) => {
+        P.makeTranslation(w.x, w.y, w.z).multiply(R).premultiply(M);
+        C.tyre.setMatrixAt(i * 4 + k, P); C.rim.setMatrixAt(i * 4 + k, P);
+      });
+      local.heads.forEach((h, k) => C.head.setMatrixAt(i * 2 + k, P.multiplyMatrices(M, h)));
+      local.tails.forEach((h, k) => C.tail.setMatrixAt(i * 2 + k, P.multiplyMatrices(M, h)));
+    });
+    Object.values(C).forEach((im) => { im.instanceMatrix.needsUpdate = true; });
+  }
+
+  // ---------------------------------------------------------------- passants, instanciés
+  const walkOut = loop(X0, Z0, X1, Z1, 3.9), walkIn = loop(X0, Z0, X1, Z1, -3.9);
+  const nPeds = high ? 44 : 22;
+  const skinTones = ['#e8c6a6', '#c99a74', '#8d5f40', '#f0d2b8', '#a57250'].map((c) => new THREE.Color(c));
+  const clothes = ['#2c3e50', '#7b3a35', '#2f5d50', '#d9d6cf', '#14306a', '#6b4a6b', '#c6a64a', '#3b3b40', '#9a1f1f'].map((c) => new THREE.Color(c));
+  const trousersC = ['#1f2a38', '#3b3b40', '#5a4a3a', '#2c3e50'].map((c) => new THREE.Color(c));
   const legG = new THREE.CapsuleGeometry(0.075, 0.55, 3, 8); legG.translate(0, -0.33, 0);
-  const torsoG = new THREE.CapsuleGeometry(0.17, 0.45, 4, 10);
-  const headG = new THREE.SphereGeometry(0.12, 14, 10);
-  const nPeds = quality === 'high' ? 44 : 22;
-  for (let i = 0; i < nPeds; i++) {
-    const g = new THREE.Group(); scene.add(g);
-    const top = new THREE.MeshStandardMaterial({ color: pick(clothes), roughness: 0.9 });
-    const trousers = new THREE.MeshStandardMaterial({ color: pick(['#1f2a38', '#3b3b40', '#5a4a3a', '#2c3e50']), roughness: 0.9 });
-    const torso = new THREE.Mesh(torsoG, top); torso.position.y = 1.12; torso.castShadow = true; g.add(torso);
-    const hd = new THREE.Mesh(headG, new THREE.MeshStandardMaterial({ color: pick(skinTones), roughness: 0.7 })); hd.position.y = 1.58; hd.castShadow = true; g.add(hd);
-    const legs = [-0.09, 0.09].map((x) => { const l = new THREE.Mesh(legG, trousers); l.position.set(x, 0.78, 0); l.castShadow = true; g.add(l); return l; });
-    const s = 0.92 + rnd() * 0.16; g.scale.setScalar(s);
-    movers.push({ g, c: i % 2 ? walkOut : walkIn, u: rnd(), v: (0.0016 + rnd() * 0.001) * (rnd() < 0.5 ? 1 : -1), dir: 1, ph: rnd() * 6, legs });
+  const pm = (c = '#ffffff', r = 0.9) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+  const PD = {
+    torso: part(new THREE.CapsuleGeometry(0.17, 0.45, 4, 10), pm(), nPeds, true),
+    head: part(new THREE.SphereGeometry(0.12, 14, 10), pm('#ffffff', 0.7), nPeds, true),
+    leg: part(legG, pm(), nPeds * 2, true),
+  };
+  const peds = Array.from({ length: nPeds }, (_, i) => {
+    PD.torso.setColorAt(i, pick(clothes)); PD.head.setColorAt(i, pick(skinTones));
+    const tr = pick(trousersC); PD.leg.setColorAt(i * 2, tr); PD.leg.setColorAt(i * 2 + 1, tr);
+    return { c: i % 2 ? walkOut : walkIn, u: rnd(), v: (0.0016 + rnd() * 0.001) * (rnd() < 0.5 ? 1 : -1), ph: rnd() * 6, s: 0.92 + rnd() * 0.16 };
+  });
+  const pPos = V(0, 0, 0), pTan = V(0, 0, 0), SC = V(1, 1, 1);
+  const T = {
+    torso: new THREE.Matrix4().makeTranslation(0, 1.12, 0),
+    head: new THREE.Matrix4().makeTranslation(0, 1.58, 0),
+  };
+  function drawPeds(time: number, dt: number) {
+    peds.forEach((o, i) => {
+      o.u = (((o.u + o.v * dt) % 1) + 1) % 1;
+      o.c.getPointAt(o.u, pPos); o.c.getTangentAt(o.u, pTan);
+      if (o.v < 0) pTan.negate();
+      Q.setFromAxisAngle(UP, Math.atan2(pTan.x, pTan.z));
+      pPos.y = 0.2 + Math.abs(Math.cos(time * 6 + o.ph)) * 0.03;
+      SC.setScalar(o.s);
+      M.compose(pPos, Q, SC);
+      PD.torso.setMatrixAt(i, P.multiplyMatrices(M, T.torso));
+      PD.head.setMatrixAt(i, P.multiplyMatrices(M, T.head));
+      const sw = Math.sin(time * 6 + o.ph) * 0.45;
+      [-0.09, 0.09].forEach((x, k) => {
+        P.makeTranslation(x, 0.78, 0).multiply(R.makeRotationX(k ? -sw : sw)).premultiply(M);
+        PD.leg.setMatrixAt(i * 2 + k, P);
+      });
+    });
+    Object.values(PD).forEach((im) => { im.instanceMatrix.needsUpdate = true; });
   }
 
   // ---------------------------------------------------------------- oiseaux
@@ -110,7 +217,7 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
   });
 
   // ---------------------------------------------------------------- nuages (panneaux face caméra)
-  const clouds = Array.from({ length: quality === 'high' ? 16 : 8 }, () => {
+  const clouds = Array.from({ length: high ? 16 : 8 }, () => {
     const mat = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: 0.85, depthWrite: false, fog: false });
     const s = new THREE.Sprite(mat);
     const sc = 60 + rnd() * 80;
@@ -120,31 +227,10 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     return { s, v: 1.5 + rnd() * 2 };
   });
 
-  const tv = new THREE.Vector3(), chim = new THREE.Vector3();
+  const chim = V(0, 0, 0);
+  drawVehicles(); drawPeds(0, 0);
   function update(time: number, dt: number) {
-    for (const o of movers) {
-      o.u = (((o.u + o.dir * o.v * dt) % 1) + 1) % 1;
-      o.c.getPointAt(o.u, o.g.position); o.c.getTangentAt(o.u, tv);
-      if (o.dir < 0 || o.v < 0) tv.negate();
-      o.g.rotation.y = Math.atan2(tv.x, tv.z);
-      if (o.legs && o.ph !== undefined) {
-        const sw = Math.sin(time * 6 + o.ph) * 0.45;
-        o.legs[0].rotation.x = sw; o.legs[1].rotation.x = -sw;
-        o.g.position.y = 0.2 + Math.abs(Math.cos(time * 6 + o.ph)) * 0.03;
-      } else {
-        o.g.position.y = 0;
-        o.wheels?.forEach((w) => { w.rotation.x += dt * 8; });
-      }
-    }
-    for (const o of cross) {
-      const dir = o.lane > 0 ? -1 : 1;
-      o.x += dir * o.v * dt;
-      if (o.x > X1 + 2) o.x = X0 - 2;
-      if (o.x < X0 - 2) o.x = X1 + 2;
-      o.g.position.set(o.x, 0, o.lane);
-      o.g.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-      o.wheels.forEach((w) => { w.rotation.x += dt * 8; });
-    }
+    if (dt > 0) { drive(dt); drawVehicles(); drawPeds(time, dt); }
     for (const b of birds) {
       const a = time * b.v + b.ph;
       b.g.position.set(-12 + Math.cos(a) * b.r, b.h + Math.sin(a * 2) * 0.8, -16 + Math.sin(a) * b.r);

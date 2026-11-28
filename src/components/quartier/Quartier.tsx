@@ -53,6 +53,13 @@ function FaceBlock({ face, visible, hero }: { face: Face; visible: boolean; hero
   );
 }
 
+/**
+ * Hauteur de défilement de chaque chapitre : les bâtiments où l'on entre en
+ * demandent davantage (arriver, entrer, regarder l'écran, ressortir). Le
+ * trajet (`engine/path.ts`) est exprimé en chapitres, pas en pixels.
+ */
+const HEIGHTS = ['h-[170vh]', 'h-[260vh]', 'h-[340vh]', 'h-[340vh]', 'h-[360vh]', 'h-[340vh]', 'h-[280vh]', 'h-[200vh]'];
+
 export default function Quartier() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const chapterRefs = useRef<HTMLElement[]>([]);
@@ -71,6 +78,7 @@ export default function Quartier() {
       .then(({ createQuartier }) => createQuartier({
         canvas,
         chapters: chapterRefs.current,
+        sides: CHAPTERS.map((c) => c.side),
         tags: TAGS.map((t, i) => ({ el: tagRefs.current[i], at: t.at as AnchorName })),
         reduceMotion,
         onChapter: setChapter,
@@ -147,7 +155,7 @@ export default function Quartier() {
           <section
             key={i}
             ref={(el) => { if (el) chapterRefs.current[i] = el; }}
-            className={i === 0 ? 'h-[170vh]' : 'h-[260vh]'}
+            className={HEIGHTS[i] ?? 'h-[260vh]'}
           >
             <div
               className={`sticky top-0 flex h-[100svh] px-4 sm:px-8 ${i === 0 ? 'items-start pt-[14vh]' : 'items-end pb-[3vh] sm:items-center sm:pb-0'} ${c.side === 'right' ? 'sm:justify-end' : ''}`}

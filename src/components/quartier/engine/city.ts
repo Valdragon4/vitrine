@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Batch, boxUV, gableRoof, place } from './build';
-import { plateTexture, stripeTexture, type Rnd, type Surface, type Textures } from './textures';
+import { buildKeys, type Keys } from './keys';
+import { KEYS, type KeyName } from './layout';
+import { plateTexture, type Rnd, type Surface, type Textures } from './textures';
 
 /**
  * Le quartier : rues, immeubles, bâtiments clés, place, chantier, sous-sol,
@@ -20,17 +22,14 @@ export const XS = [-24, -2, 20];
 export const ZS = [-16, 0, 16];
 export const DISTRICT = { w: 86, d: 78 };
 
-export interface KeyBuilding { group: THREE.Group; roof: THREE.Group; height: number; inner: THREE.Group; chimney: THREE.Object3D; x: number; z: number }
 export interface City {
   fade: THREE.Material[];
-  keys: { bakery: KeyBuilding; sport: KeyBuilding; asso: KeyBuilding };
+  keys: Keys;
   cables: { curves: THREE.Curve<THREE.Vector3>[]; material: THREE.MeshStandardMaterial; plotMaterial: THREE.MeshStandardMaterial };
   racks: THREE.MeshStandardMaterial[];
   roomLights: THREE.PointLight[];
   anim: {
     jet: THREE.Mesh; ripple: THREE.Mesh; jib: THREE.Group; load: THREE.Object3D;
-    baker: THREE.Group; armL: THREE.Object3D; armR: THREE.Object3D; bell: THREE.MeshStandardMaterial;
-    bakeryPhone: THREE.MeshStandardMaterial; assoPhones: THREE.MeshStandardMaterial[];
   };
   windowsLit: THREE.MeshStandardMaterial;
 }
@@ -41,7 +40,9 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
   const fade: THREE.Material[] = [];
   const surfaceMat = (s: Surface, color: string, o: THREE.MeshStandardMaterialParameters = {}, fadable = true): Mat => {
-    const m = new THREE.MeshStandardMaterial({ color, map: s.map, bumpMap: s.bump, bumpScale: s.bump ? 1.2 : 0, roughnessMap: s.rough, roughness: 0.9, ...o });
+    const m = new THREE.MeshStandardMaterial({ color, map: s.map, roughness: 0.9, ...o });
+    if (s.bump) { m.bumpMap = s.bump; m.bumpScale = 1.2; }
+    if (s.rough) m.roughnessMap = s.rough;
     if (fadable) { m.transparent = true; fade.push(m); }
     return m;
   };
@@ -265,82 +266,15 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
     }
   }
 
-  // ---------------------------------------------------------------- bâtiments clés
-  const glow = (c = '#7ed3a8') => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1.4 });
-  function keyBuilding(cx: number, cz: number, w: number, d: number, h: number, theta: number, wallC: string, sign: string, awning: string | null): KeyBuilding {
-    const group = new THREE.Group();
-    group.position.set(cx, 0, cz); group.rotation.y = theta;
-    scene.add(group);
-    const wm = surfaceMat(tex.plaster, wallC);
-    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = group, cast = true) => {
-      const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; parent.add(m); return m;
-    };
-    const t = 0.25;
-    add(boxUV(w, h, t), wm, 0, h / 2, -d / 2 + t / 2);
-    add(boxUV(t, h, d), wm, -w / 2 + t / 2, h / 2, 0);
-    add(boxUV(t, h, d), wm, w / 2 - t / 2, h / 2, 0);
-    add(boxUV(w * 0.18, h, t), wm, -w / 2 + w * 0.09, h / 2, d / 2 - t / 2);
-    add(boxUV(w * 0.18, h, t), wm, w / 2 - w * 0.09, h / 2, d / 2 - t / 2);
-    add(boxUV(w * 0.64, h * 0.28, t), wm, 0, h - h * 0.14, d / 2 - t / 2);
-    add(boxUV(w + 0.06, 0.7, d + 0.06), M.stone, 0, 0.35, 0);
-    add(boxUV(w * 0.64, h * 0.72, 0.06), new THREE.MeshStandardMaterial({ color: '#aac4d6', transparent: true, opacity: 0.18, roughness: 0.03, metalness: 0.5 }), 0, h * 0.36, d / 2 - 0.05, group, false);
-    add(boxUV(w - 0.2, 0.1, d - 0.2), M.wood, 0, 0.06, 0, group, false);
-    const signM = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.6, w * 0.15), new THREE.MeshBasicMaterial({ map: plateTexture(sign), transparent: true, toneMapped: false }));
-    signM.position.set(0, h - h * 0.14, d / 2 + 0.02); group.add(signM);
-    if (awning) {
-      const a = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.66, 1.6), new THREE.MeshStandardMaterial({ map: stripeTexture(awning), side: THREE.DoubleSide, roughness: 0.95 }));
-      a.position.set(0, h * 0.62, d / 2 + 0.6); a.rotation.x = -1.0; a.castShadow = true; group.add(a);
-    }
-    const roof = new THREE.Group(); roof.position.y = h; group.add(roof);
-    add(boxUV(w + 0.4, 0.3, d + 0.4), M.stone, 0, 0.1, 0, roof);
-    add(gableRoof(w, d, Math.min(3, d * 0.42), 0.35), M.tiles, 0, 0.25, 0, roof);
-    const chimney = add(boxUV(0.7, 2.4, 1), M.brickChimney, w * 0.3, 1.3, -d * 0.15, roof);
-    const inner = new THREE.Group(); group.add(inner);
-    return { group, roof, height: h, inner, chimney, x: cx, z: cz };
-  }
-  const bakery = keyBuilding(-10, 8.4, 7.4, 6.2, 4.2, 0, '#efe2c8', 'Boulangerie', '#9c4a32');
-  reserve(-13.9, 5.1, -6.1, 11.7);
-  const sport = keyBuilding(12.4, 8.6, 7.6, 6.2, 4.2, Math.PI / 2, '#dfe7ea', 'Sport-santé', '#2f5d50');
-  reserve(9.1, 4.6, 15.7, 12.6);
-  const asso = keyBuilding(-12, -8.4, 7.2, 6.2, 4.1, Math.PI, '#ead9d4', 'Association', null);
-  reserve(-15.9, -11.7, -8.1, -5.1);
-
-  // Intérieurs (repère local : la vitrine regarde +z).
-  const inMesh = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
-  };
+  // ---------------------------------------------------------------- bâtiments qu'on visite (keys.ts)
   const woodDark = new THREE.MeshStandardMaterial({ color: '#7a5236', map: tex.wood.map, roughness: 0.7 });
-  const bread = ['#d9a05b', '#c98b48', '#b8743c', '#e3b574'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
-  inMesh(bakery.inner, boxUV(4.6, 1, 0.9), woodDark, 0, 0.5, 0.7);
-  inMesh(bakery.inner, boxUV(4.6, 0.06, 0.95), new THREE.MeshStandardMaterial({ color: '#e8e2d6', roughness: 0.3 }), 0, 1.03, 0.7);
-  const loaf = new THREE.CapsuleGeometry(0.07, 0.5, 4, 8); loaf.rotateZ(Math.PI / 2);
-  for (let i = 0; i < 10; i++) inMesh(bakery.inner, loaf, pick(bread), -2 + i * 0.44, 1.12, 0.7);
-  inMesh(bakery.inner, boxUV(5.2, 2.2, 0.4), woodDark, 0, 1.1, -2.6);
-  for (let r = 0; r < 4; r++) for (let i = 0; i < 9; i++) inMesh(bakery.inner, loaf, pick(bread), -2 + i * 0.5, 0.45 + r * 0.5, -2.35);
-  const bakeryPhone = glow();
-  inMesh(bakery.inner, boxUV(0.08, 0.02, 0.15), bakeryPhone, 1.7, 1.08, 0.85);
-  const baker = new THREE.Group(); baker.position.set(-0.6, 0.1, -0.7); bakery.inner.add(baker);
-  const apron = new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.9 }), skin = new THREE.MeshStandardMaterial({ color: '#e2bc98', roughness: 0.7 });
-  inMesh(baker, new THREE.CapsuleGeometry(0.22, 0.75, 4, 12), apron, 0, 0.75, 0);
-  inMesh(baker, new THREE.SphereGeometry(0.15, 16, 12), skin, 0, 1.45, 0);
-  inMesh(baker, new THREE.CylinderGeometry(0.15, 0.13, 0.22, 16), apron, 0, 1.62, 0);
-  // sport-santé
-  ['#3d6b7a', '#7ed3a8', '#3d6b7a', '#7ed3a8'].forEach((c, i) => inMesh(sport.inner, boxUV(1.1, 0.04, 2.4), new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }), -2.4 + i * 1.6, 0.13, -0.3));
-  const person = new THREE.Group(); person.position.set(-0.8, 0.15, -0.3); sport.inner.add(person);
-  const suit = new THREE.MeshStandardMaterial({ color: '#2f5d50', roughness: 0.8 });
-  inMesh(person, new THREE.CapsuleGeometry(0.2, 0.7, 4, 12), suit, 0, 0.75, 0);
-  inMesh(person, new THREE.SphereGeometry(0.15, 16, 12), skin, 0, 1.42, 0);
-  const armG = new THREE.CapsuleGeometry(0.06, 0.55, 4, 8); armG.translate(0, -0.3, 0);
-  const armL = inMesh(person, armG, suit, -0.28, 1.15, 0), armR = inMesh(person, armG, suit, 0.28, 1.15, 0);
-  inMesh(sport.inner, boxUV(5.8, 1.9, 0.05), new THREE.MeshStandardMaterial({ color: '#cfe0e6', roughness: 0.05, metalness: 0.8 }), 0, 1.5, -2.8);
-  const bell = new THREE.MeshStandardMaterial({ color: '#f2c98a', emissive: '#f2c98a', emissiveIntensity: 0 });
-  inMesh(sport.inner, new THREE.SphereGeometry(0.2, 16, 12), bell, 2.4, 2.2, -2.7);
-  // association
-  inMesh(asso.inner, boxUV(3.4, 0.08, 1.5), woodDark, 0, 0.82, -0.4);
-  [[-1.5, -1], [1.5, -1], [-1.5, 0.2], [1.5, 0.2]].forEach(([x, z]) => inMesh(asso.inner, boxUV(0.07, 0.8, 0.07), M.iron, x, 0.4, z));
-  const assoPhones = [-1, 0, 1].map((x) => { const m = glow(); inMesh(asso.inner, boxUV(0.09, 0.02, 0.16), m, x, 0.87, -0.4); return m; });
-  [[-2.2, -0.4], [2.2, -0.4], [-0.8, 0.8], [0.8, 0.8], [-0.8, -1.6], [0.8, -1.6]].forEach(([x, z]) => inMesh(asso.inner, boxUV(0.45, 0.45, 0.45), woodDark, x, 0.23, z));
-  inMesh(asso.inner, boxUV(2.4, 1.4, 0.05), new THREE.MeshStandardMaterial({ color: '#c9a88a', roughness: 1 }), 0, 1.9, -2.8);
+  const keySet = buildKeys(scene, { tex, rnd, surfaceMat, plain, M }, quality);
+  (Object.keys(KEYS) as KeyName[]).forEach((n) => {
+    const k = KEYS[n];
+    const hw = (Math.abs(Math.cos(k.theta)) * k.w + Math.abs(Math.sin(k.theta)) * k.d) / 2 + 0.3;
+    const hd = (Math.abs(Math.sin(k.theta)) * k.w + Math.abs(Math.cos(k.theta)) * k.d) / 2 + 0.3;
+    reserve(k.x - hw, k.z - hd, k.x + hw, k.z + hd);
+  });
 
   // ---------------------------------------------------------------- place du Marché
   const PZ = place(-12, 0, -25);
@@ -464,8 +398,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
     batch.add(new THREE.ConeGeometry(0.3, 0.25, 6), poleM, place(x, 4.65, z));
   };
   const bollard = (x: number, z: number) => batch.add(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 10), poleM, place(x, 0.55, z));
-  const keys = [bakery, sport, asso];
-  const nearKey = (x: number, z: number) => keys.some((k) => Math.hypot(x - k.x, z - k.z) < 6.5);
+  const nearKey = (x: number, z: number) => Object.values(KEYS).some((k) => Math.abs(x - k.x) < Math.max(k.w, k.d) / 2 + 2.5 && Math.abs(z - k.z) < Math.max(k.w, k.d) / 2 + 2.5);
   const nearCross = (x: number, z: number) => XS.some((cx) => ZS.some((cz) => Math.abs(x - cx) < 5.5 && Math.abs(z - cz) < 5.5));
   streets.forEach((s) => [-1, 1].forEach((side) => {
     for (let u = s.a + 1; u <= s.b - 1; u += 6) {
@@ -527,11 +460,12 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
     [V(-10, 0.1, 8.4), V(-10, -2.4, 8.4), V(-2.5, -2.6, 6), V(-2.5, -2.8, -12), V(-9, -3.2, -20), V(-10, -4.4, -26.5)],
     [V(12.4, 0.1, 8.6), V(12.4, -2.4, 8.6), V(14, -2.6, 0.5), V(-1.5, -2.8, 0.5), V(-1.5, -3, -14), V(-8, -3.4, -21), V(-12, -4.4, -26.5)],
     [V(-12, 0.1, -8.4), V(-12, -2.4, -8.4), V(-13, -2.8, -16), V(-14, -4.4, -26.5)],
+    [V(9, 0.1, -8), V(9, -2.4, -8), V(7, -2.6, -14), V(-2, -3, -19), V(-9, -3.6, -22), V(-11, -4.4, -26.5)],
     [V(29, 0.1, -8), V(28, -2.4, -8), V(21, -2.8, -14), V(4, -3, -20), V(-8, -4.4, -26.5)],
   ];
   const curves = routes.map((pts, i) => {
     const c = new THREE.CatmullRomCurve3(pts);
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(c, 90, 0.08, 8, false), i === 3 ? plotMaterial : cableMat));
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(c, 90, 0.08, 8, false), i === 4 ? plotMaterial : cableMat));
     return c;
   });
 
@@ -559,11 +493,11 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
 
   return {
     fade,
-    keys: { bakery, sport, asso },
+    keys: keySet,
     cables: { curves, material: cableMat, plotMaterial },
     racks,
     roomLights,
-    anim: { jet, ripple, jib, load, baker, armL, armR, bell, bakeryPhone, assoPhones },
+    anim: { jet, ripple, jib, load },
     windowsLit: litMat,
   };
 }
@@ -584,13 +518,15 @@ function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 'high' |
   for (let gx = -R; gx < R; gx += step) for (let gz = -R; gz < R; gz += step) {
     const cx = gx + step / 2, cz = gz + step / 2;
     const dist = Math.hypot(cx, cz);
-    // ceinture verte : le quartier se détache, la ville commence plus loin
-    if (Math.abs(cx) < inner.x + step * 1.5 && Math.abs(cz) < inner.z + step * 1.5) continue;
+    // la ville commence au bord du quartier : on n'omet que ce qui le chevauche
+    const edge = { x: DISTRICT.w / 2 + 3, z: DISTRICT.d / 2 + 3 };
+    const overlaps = (x: number, z: number, hx: number, hz: number) => Math.abs(x) - hx < edge.x && Math.abs(z) - hz < edge.z;
+    if (overlaps(cx, cz, step / 2 - 4.5, step / 2 - 4.5) && Math.abs(cx) < edge.x && Math.abs(cz) < edge.z) continue;
     // la trame de rues : bords ouest et sud de chaque îlot
-    roads.push(new THREE.Matrix4().compose(new THREE.Vector3(gx, 0.02, cz), new THREE.Quaternion(), new THREE.Vector3(7, 0.04, step + 7)));
-    roads.push(new THREE.Matrix4().compose(new THREE.Vector3(cx, 0.02, gz), new THREE.Quaternion(), new THREE.Vector3(step + 7, 0.04, 7)));
+    if (!overlaps(gx, cz, 3.5, step / 2 + 3.5)) roads.push(new THREE.Matrix4().compose(new THREE.Vector3(gx, 0.02, cz), new THREE.Quaternion(), new THREE.Vector3(7, 0.04, step + 7)));
+    if (!overlaps(cx, gz, step / 2 + 3.5, 3.5)) roads.push(new THREE.Matrix4().compose(new THREE.Vector3(cx, 0.02, gz), new THREE.Quaternion(), new THREE.Vector3(step + 7, 0.04, 7)));
     // la ville s'éclaircit vers la campagne
-    const density = Math.max(0, 1 - dist / R) * 1.6;
+    const density = Math.max(0, 1 - dist / R) * 2.2;
     if (rnd() > density) continue;
     const blockHalf = step / 2 - 4.5;
     for (const side of [-1, 1]) for (const axis of [0, 1]) {
@@ -605,6 +541,7 @@ function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 'high' |
         const ry = axis ? 0 : Math.PI / 2;
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry);
         const x = cx + lx, z = cz + lz;
+        if (overlaps(x, z, Math.max(w, d) / 2, Math.max(w, d) / 2)) { u += w + 0.1; continue; }
         bodies.push(new THREE.Matrix4().compose(new THREE.Vector3(x, h / 2, z), q, new THREE.Vector3(w, h, d)));
         roofs.push(new THREE.Matrix4().compose(new THREE.Vector3(x, h, z), q, new THREE.Vector3(w, Math.min(3, d * 0.4), d)));
         colors.push(tints[Math.floor(rnd() * tints.length)]);
@@ -612,7 +549,26 @@ function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 'high' |
       }
     }
   }
-  const bodyMat = new THREE.MeshStandardMaterial({ map: tex.plaster.map, roughness: 0.9 });
+  // Façades peintes : un rez-de-chaussée et des étages de fenêtres, teintés par immeuble.
+  // Une seule texture pour tous ; l'étirement selon la taille de l'immeuble ne se voit pas à distance.
+  const facade = document.createElement('canvas');
+  facade.width = 256; facade.height = 256;
+  const fg = facade.getContext('2d');
+  if (fg) {
+    fg.fillStyle = '#f2ede4'; fg.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 600; i++) { fg.fillStyle = `rgba(${rnd() < 0.5 ? '255,255,255' : '90,80,70'},0.05)`; fg.fillRect(rnd() * 256, rnd() * 256, 3, 3); }
+    fg.fillStyle = '#d9d2c4'; fg.fillRect(0, 196, 256, 6);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
+      const x = 18 + c * 60, y = 18 + r * 60;
+      fg.fillStyle = '#e6dfd2'; fg.fillRect(x - 4, y - 4, 38, 50);
+      fg.fillStyle = rnd() < 0.12 ? '#c9a873' : '#3c4a55'; fg.fillRect(x, y, 30, 42);
+      fg.fillStyle = 'rgba(255,255,255,0.18)'; fg.fillRect(x, y, 30, 3);
+    }
+    for (let c = 0; c < 4; c++) { fg.fillStyle = c % 2 ? '#2f3a40' : '#4a3a30'; fg.fillRect(18 + c * 60, 210, 30, 46); }
+  }
+  const facadeTex = new THREE.CanvasTexture(facade);
+  facadeTex.colorSpace = THREE.SRGBColorSpace; facadeTex.anisotropy = 4;
+  const bodyMat = new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.9 });
   const bodyGeo = new THREE.BoxGeometry(1, 1, 1);
   const bodiesMesh = new THREE.InstancedMesh(bodyGeo, bodyMat, bodies.length);
   bodies.forEach((m, i) => { bodiesMesh.setMatrixAt(i, m); bodiesMesh.setColorAt(i, colors[i]); });
@@ -638,9 +594,9 @@ function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 'high' |
     const a = rnd() * Math.PI * 2;
     const r = 60 + Math.pow(rnd(), 0.7) * (R + 200);
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    // laisse les îlots bâtis tranquilles : forêt surtout au-delà de la ville
-    const belt = Math.abs(x) < inner.x + step * 1.5 && Math.abs(z) < inner.z + step * 1.5;
-    if (!belt && r < R && rnd() < 0.7) continue;
+    // forêt au-delà de la ville ; quelques arbres seulement entre les îlots, jamais sur le quartier
+    if (Math.abs(x) < inner.x && Math.abs(z) < inner.z) continue;
+    if (r < R && rnd() < 0.85) continue;
     const s = 2 + rnd() * 3;
     crowns.push(new THREE.Matrix4().compose(new THREE.Vector3(x, s * 1.2, z), new THREE.Quaternion(), new THREE.Vector3(s, s * 1.3, s)));
     crownColors.push(greens[Math.floor(rnd() * greens.length)]);

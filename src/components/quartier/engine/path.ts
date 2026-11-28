@@ -1,36 +1,106 @@
-import { Vector3 } from 'three';
+import * as THREE from 'three';
+import { KEYS, toWorld } from './layout';
+import type { Focus, Keys, Timers } from './keys';
 
 /**
- * Trajet de la caméra : une suite de points de vue (p) et de points visés (l).
- * Les arrêts (STOPS) correspondent aux chapitres du texte ; entre deux arrêts,
- * la caméra passe par des points intermédiaires qui dessinent les virages.
- * Dans les rues, la caméra reste basse et vise loin : on voit la rue filer
- * jusqu'à l'horizon.
+ * Trajet de la caméra. Chaque image clé porte une position (p), un point visé
+ * (l) et l'instant où on l'atteint (`at`, en chapitres : 2,5 = la moitié du
+ * chapitre 2). `hold` immobilise la caméra sur l'image clé pendant une partie
+ * du défilement : c'est là qu'on lit le texte ou qu'on regarde un écran.
+ *
+ * `fov` élargit le champ dans les pièces ; `focus` (0 à 1) décale l'image pour
+ * que l'objet regardé ne passe pas sous le texte (voir `index.ts`).
+ *
+ * Les gros plans sont calculés depuis la position réelle des écrans
+ * (`keys.focus`) : déplacer une tablette dans `keys.ts` déplace aussi la caméra.
  */
-const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
+export interface Key { at: number; p: THREE.Vector3; l: THREE.Vector3; hold?: number; fov?: number; focus?: number; stop?: boolean }
 
-export const STATIONS = [
-  { p: V(128, 74, 146), l: V(-26, 0, 4) },        // 0  ouverture : la ville jusqu'aux collines
-  { p: V(-92, 58, 86), l: V(0, 0, -4) },          // 1  vue d'ensemble
-  { p: V(-26.4, 3.6, 15.4), l: V(40, 3.5, 16) },  // 2  entrée dans la rue du Four, au ras du trottoir
-  { p: V(-10, 10.5, 19.2), l: V(-10, 1.2, 7.6) },  // 3  la boulangerie, toit soulevé
-  { p: V(5, 3.6, 17.6), l: V(45, 3.6, 16) },      // 4  la rue du Four, vers l'est
-  { p: V(16.8, 4.2, 14.6), l: V(20, 4.2, -12) },  // 5  virage à gauche
-  { p: V(23.4, 10.5, 8.6), l: V(11.6, 1.2, 8.6) },// 6  la maison sport-santé
-  { p: V(21.6, 3.6, -3), l: V(20, 3.6, -45) },    // 7  l'avenue, vers le nord
-  { p: V(18.3, 4.2, -14.2), l: V(-25, 4.2, -16) },// 8  virage à gauche
-  { p: V(-12, 10.5, -19.6), l: V(-12, 1.2, -7.6) }, // 9  l'association
-  { p: V(-6, 4, -20), l: V(-12, -3, -25) },       // 10 au-dessus de la place, on plonge
-  { p: V(-3, -4.3, -15.5), l: V(-12, -6.2, -27.5) }, // 11 la salle des machines
-  { p: V(8, 36, -32), l: V(28, 0, -8) },          // 12 remontée
-  { p: V(62, 24, 14), l: V(28, 7, -8) },          // 13 le chantier, la grue, l'horizon
-];
+/** Chapitres du texte (`story.ts`), dans l'ordre. */
+export const CH = { open: 0, overview: 1, bakery: 2, sport: 3, cinema: 4, asso: 5, hosting: 6, plot: 7 } as const;
 
-/** Index de station pour chaque chapitre du texte. */
-export const STOPS = [0, 1, 3, 6, 9, 11, 13];
+/** Déclencheurs des scènes : quand le défilement passe ce point, le chronomètre de la scène démarre. */
+export const TRIGGERS: Record<keyof Timers, number> = { order: 2.3, coucou: 3.3, gym: 3.5, tv: 4.33, film: 4.56, sms: 5.28 };
 
-/** Chapitre (en unités de chapitre) où chaque toit est soulevé. */
-export const ROOF_STOP = { bakery: 2, sport: 3, asso: 4 } as const;
+/** Bandes de défilement où l'on est dans une pièce (lumière intérieure) ; `DARK` = salle obscure. */
+export const INSIDE = {
+  bakery: [2.08, 2.18, 2.66, 2.76],
+  sport: [3.48, 3.56, 3.74, 3.82],
+  cinema: [4.18, 4.26, 4.80, 4.88],
+  asso: [5.12, 5.2, 5.64, 5.74],
+} as const;
+export const DARK = [4.48, 4.58, 4.76, 4.84] as const;
+/** Sous la place : la terre devient transparente. */
+export const UNDERGROUND = [5.8, 6.0, 6.5, 6.72] as const;
 
-/** Chapitre du sous-sol : la terre y devient transparente. */
-export const UNDERGROUND_STOP = 5;
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+/**
+ * Gros plan sur un écran : on le regarde de face, assez près pour qu'il
+ * occupe la part `fill` de la hauteur de l'image (un écran large, moins : il
+ * doit tenir à côté du texte).
+ */
+function closeUp(f: Focus, at: number, hold: number, fov = 40, side = 0, fill = 0.55): Key {
+  const dist = f.h / (fill * 2 * Math.tan(THREE.MathUtils.degToRad(fov / 2)));
+  const p = f.pos.clone().addScaledVector(f.normal, dist).addScaledVector(f.side, side);
+  p.y += dist * 0.08;
+  return { at, p, l: f.pos.clone(), hold, fov, focus: 1 };
+}
+
+export function makePath(keys: Keys): Key[] {
+  const B = KEYS.bakery, S = KEYS.sport, C = KEYS.cinema, A = KEYS.asso;
+  const F = keys.focus;
+  return [
+    // ouverture et vue d'ensemble
+    { at: 0, p: V(128, 74, 146), l: V(-26, 0, 4), hold: 0.25 },
+    { at: 1.0, p: V(-92, 58, 86), l: V(0, 0, -4), hold: 0.4 },
+    // rue du Four : on descend au ras du trottoir, on entre dans la boulangerie
+    { at: 1.72, p: V(-26.4, 3.6, 15.4), l: V(40, 3.5, 16) },
+    { at: 1.9, p: V(-15, 2.3, 16.4), l: toWorld(B, 2.0, 1.5, 3.1) },
+    { at: 2.04, p: toWorld(B, 2.0, 1.65, 5.4), l: toWorld(B, 1.8, 1.45, 0), stop: true },
+    { at: 2.15, p: toWorld(B, 2.0, 1.6, 2.7), l: toWorld(B, 0.8, 1.25, 0.2), fov: 50 },
+    closeUp(F.tablet, 2.26, 0.34, 40),
+    { at: 2.7, p: toWorld(B, 1.9, 1.6, 2.4), l: toWorld(B, 2.1, 1.6, 7), fov: 50 },
+    { at: 2.8, p: toWorld(B, 2.0, 1.9, 5.8), l: V(20, 2.2, 15.5) },
+    // avenue des Sports : un passant reçoit son coucou, puis la salle entière
+    { at: 2.96, p: V(5, 3.0, 17.4), l: V(45, 3, 16) },
+    { at: 3.08, p: V(17.2, 3.0, 15.4), l: V(18.5, 2.4, -6) },
+    { at: 3.18, p: V(18.4, 2.0, 12.2), l: V(16.3, 1.3, 7.6) },
+    closeUp(F.passer, 3.29, 0.16, 40, -0.12, 0.62),
+    { at: 3.47, p: V(17.5, 1.75, toWorld(S, 2.7, 0, 0).z), l: toWorld(S, 2.7, 1.3, -1), stop: true },
+    { at: 3.57, p: toWorld(S, 2.7, 1.8, 1.7), l: toWorld(S, -0.6, 0.7, -0.9), hold: 0.13, fov: 54, focus: 0.6 },
+    { at: 3.79, p: toWorld(S, 2.7, 1.75, 2.9), l: toWorld(S, 2.7, 1.8, 8) },
+    { at: 3.9, p: V(18.4, 2.8, 4.0), l: V(19, 3, -18) },
+    // rue des Associations, salle des fêtes : le site sur la télé du hall, puis la séance
+    { at: 4.02, p: V(18.6, 3.4, -10.5), l: V(14, 3, -20) },
+    { at: 4.09, p: V(16.5, 2.6, -14.8), l: V(0, 2.4, -15.6) },
+    { at: 4.17, p: toWorld(C, -4.5, 1.85, 6.6), l: toWorld(C, -4.5, 1.6, 0), stop: true },
+    { at: 4.25, p: toWorld(C, -4.5, 1.7, 2.8), l: toWorld(C, -5.2, 1.8, -0.4), fov: 50 },
+    closeUp(F.tv, 4.33, 0.13, 42, 0, 0.36),
+    { at: 4.52, p: toWorld(C, -3.7, 1.75, 0.15), l: toWorld(C, 2, 1.9, -0.2), fov: 52 },
+    { at: 4.57, p: toWorld(C, -2.5, 1.95, 0), l: toWorld(C, 3, 2.2, -0.4), fov: 54 },
+    { at: 4.63, p: toWorld(C, -1.6, 2.45, -1.5), l: toWorld(C, 5.7, 2.3, 0.3), hold: 0.13, fov: 54, focus: 0.5 },
+    { at: 4.82, p: toWorld(C, -1.65, 1.75, 2.4), l: toWorld(C, -1.65, 1.6, 8), fov: 50 },
+    { at: 4.9, p: toWorld(C, -1.65, 2.1, 6.2), l: V(-20, 2, -15) },
+    // maison des associations : un SMS part vers les adhérents
+    { at: 5.02, p: V(1.5, 2.4, -14.6), l: toWorld(A, 0, 1.6, 3.1) },
+    { at: 5.1, p: toWorld(A, 0, 1.7, 6.3), l: toWorld(A, 0, 1.4, 0), stop: true },
+    { at: 5.19, p: toWorld(A, 0, 1.6, 2.7), l: toWorld(A, 0.6, 1.0, 0.3), fov: 50 },
+    closeUp(F.phone, 5.28, 0.32, 40),
+    { at: 5.7, p: toWorld(A, 0, 1.6, 2.4), l: toWorld(A, 0, 1.6, 7), fov: 50 },
+    { at: 5.8, p: toWorld(A, 0, 2.6, 6.9), l: V(-12, 0, -25) },
+    // sous la place, puis le chantier
+    { at: 5.94, p: V(-6, 4, -20), l: V(-12, -3, -25) },
+    { at: 6.1, p: V(-3, -4.3, -15.5), l: V(-12, -6.2, -27.5), hold: 0.38 },
+    { at: 6.78, p: V(8, 36, -32), l: V(28, 0, -8) },
+    { at: 7.0, p: V(62, 24, 14), l: V(28, 7, -8), hold: 1 },
+  ];
+}
+
+/** Rampe 0 → 1 → 0 sur [a, b, c, d] : monte de a à b, reste à 1 jusqu'à c, redescend jusqu'à d. */
+export function band(s: number, [a, b, c, d]: readonly number[]): number {
+  if (s <= a || s >= d) return 0;
+  if (s < b) { const t = (s - a) / (b - a); return t * t * (3 - 2 * t); }
+  if (s <= c) return 1;
+  const t = (d - s) / (d - c); return t * t * (3 - 2 * t);
+}

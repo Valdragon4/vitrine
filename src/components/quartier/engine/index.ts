@@ -8,18 +8,26 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildCity } from './city';
 import { buildLife } from './life';
 import { makeTextures } from './textures';
-import { STATIONS, STOPS, ROOF_STOP, UNDERGROUND_STOP } from './path';
+import type { Timers } from './keys';
+import type { KeyName } from './layout';
+import { band, DARK, INSIDE, makePath, TRIGGERS, UNDERGROUND, type Key } from './path';
 
 /**
  * Moteur du quartier : un rendu three.js impératif, monté par le composant
  * React. Le défilement ne fait que choisir une position sur le trajet de la
- * caméra ; la ville vit d'elle-même (circulation, passants, fumée).
+ * caméra (amortie, pour que la molette ne donne pas d'à-coups) ; la ville vit
+ * d'elle-même (circulation, passants, fumée) et les scènes des bâtiments se
+ * déclenchent quand on y arrive.
  */
+
+export type AnchorName = KeyName | 'server' | 'plot';
 
 export interface QuartierOptions {
   canvas: HTMLCanvasElement;
   chapters: HTMLElement[];
-  tags: { el: HTMLElement; at: keyof typeof ANCHORS }[];
+  /** Côté du texte de chaque chapitre : l'objet regardé de près se place de l'autre côté. */
+  sides: ('left' | 'right')[];
+  tags: { el: HTMLElement; at: AnchorName }[];
   reduceMotion: boolean;
   onChapter?: (index: number) => void;
 }
@@ -29,22 +37,15 @@ export interface Quartier {
   dispose(): void;
 }
 
-const ANCHORS = {
-  bakery: new THREE.Vector3(-10, 7.5, 8.4),
-  sport: new THREE.Vector3(12.4, 7.5, 8.6),
-  asso: new THREE.Vector3(-12, 7.5, -8.4),
-  server: new THREE.Vector3(-20, -2.5, -25),
-  plot: new THREE.Vector3(29, 6, -8),
-};
-export type AnchorName = keyof typeof ANCHORS;
-
 export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
-  const { canvas, chapters, tags, reduceMotion } = opts;
+  const { canvas, chapters, sides, tags, reduceMotion } = opts;
   const small = window.matchMedia('(max-width: 780px)').matches;
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
-  // `?qualite=basse` force le rendu allégé (tests, machines modestes).
+  // `?qualite=basse` ou `?qualite=haute` fixe le rendu ; sinon il s'adapte à l'appareil,
+  // puis s'allège tout seul si les images n'arrivent pas assez vite.
   const forced = new URLSearchParams(location.search).get('qualite');
   const quality: 'high' | 'low' = forced === 'basse' || (forced !== 'haute' && (small || memory < 4)) ? 'low' : 'high';
+  const adaptive = forced !== 'basse' && forced !== 'haute';
 
   // Les plaques émaillées sont dessinées avec la police du site : on l'attend.
   try { await document.fonts.ready; } catch { /* police de repli */ }
@@ -54,15 +55,16 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
 
   // ---------------------------------------------------------------- rendu
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
-  renderer.setPixelRatio(Math.min(quality === 'high' ? 1.75 : 1.25, window.devicePixelRatio || 1));
+  let pixelRatio = Math.min(quality === 'high' ? 1.5 : 1.25, window.devicePixelRatio || 1);
+  renderer.setPixelRatio(pixelRatio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.5;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap est déprécié depuis three r18x
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 3000);
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.08, 3000);
 
   // ---------------------------------------------------------------- ciel et lumière
   // Après-midi de fin d'été : soleil assez bas pour des ombres longues.
@@ -94,22 +96,33 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
 
   const sun = new THREE.DirectionalLight('#ffe4c2', 4.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(quality === 'high' ? 4096 : 2048, quality === 'high' ? 4096 : 2048);
+  const shadowSize = quality === 'high' ? 2048 : 1024;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03;
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 400;
   scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight('#cfe0ff', '#5a4a38', 0.35));
+  const hemi = new THREE.HemisphereLight('#cfe0ff', '#5a4a38', 0.35);
+  scene.add(hemi);
+  // Une seule lampe d'intérieur, déplacée dans le bâtiment où l'on entre :
+  // le nombre de lumières reste fixe, aucun matériau n'est recompilé en chemin.
+  const lamp = new THREE.PointLight('#ffe6c8', 0, 11, 1.5);
+  scene.add(lamp);
 
   // ---------------------------------------------------------------- ville
   const tex = makeTextures(rnd, renderer.capabilities.getMaxAnisotropy());
   const city = buildCity(scene, tex, rnd, quality);
   // Opaques par défaut ; ils ne deviennent transparents que pendant les rayons X.
   city.fade.forEach((m) => { m.transparent = false; m.depthWrite = true; });
-  const life = buildLife(scene, rnd, tex.cloud, city.keys.bakery.chimney, quality);
+  const life = buildLife(scene, rnd, tex.cloud, city.keys.buildings.bakery.chimney, quality);
+  const B = city.keys.buildings;
+  const anchors: Record<AnchorName, THREE.Vector3> = {
+    bakery: B.bakery.tag, sport: B.sport.tag, cinema: B.cinema.tag, asso: B.asso.tag,
+    server: new THREE.Vector3(-20, -2.5, -25), plot: new THREE.Vector3(29, 6, -8),
+  };
 
   // impulsions dans les câbles
   const pulseG = new THREE.SphereGeometry(0.16, 10, 8);
-  const pulses = city.cables.curves.slice(0, 3).flatMap((c, i) => Array.from({ length: 4 }, (_, k) => {
+  const pulses = city.cables.curves.slice(0, 4).flatMap((c, i) => Array.from({ length: 4 }, (_, k) => {
     const m = new THREE.Mesh(pulseG, new THREE.MeshBasicMaterial({ color: '#e1fff0', transparent: true, opacity: 0, depthWrite: false }));
     scene.add(m);
     return { c, m, o: k / 4 + i * 0.09 };
@@ -133,69 +146,124 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
+  // ---------------------------------------------------------------- défilement
+  // Positions des chapitres mises en cache (lire la mise en page à chaque image coûte).
+  let tops: number[] = [], heights: number[] = [];
+  function measure() {
+    const y = window.scrollY;
+    tops = chapters.map((c) => c.getBoundingClientRect().top + y);
+    heights = chapters.map((c) => Math.max(1, c.offsetHeight));
+  }
+  /** Position de lecture en chapitres : 2,5 = la moitié du chapitre 2. */
+  function readScroll(): number {
+    const y = window.scrollY;
+    let i = 0;
+    for (let k = 0; k < tops.length; k++) if (tops[k] <= y + 1) i = k;
+    return Math.min(chapters.length - 0.001, i + clamp((y - tops[i]) / heights[i]));
+  }
+
+  let viewW = 1, viewH = 1;
   function resize() {
-    const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
-    renderer.setSize(w, h, false);
-    composer.setSize(w, h);
+    viewW = canvas.clientWidth || window.innerWidth; viewH = canvas.clientHeight || window.innerHeight;
+    renderer.setSize(viewW, viewH, false);
+    composer.setSize(viewW, viewH);
     renderer.getDrawingBufferSize(size);
-    camera.aspect = w / h;
-    // écran étroit : on élargit le champ plutôt que de reculer (on traverserait les façades)
-    camera.fov = camera.aspect < 1 ? 42 + (1 - camera.aspect) * 34 : 42;
-    camera.updateProjectionMatrix();
+    camera.aspect = viewW / viewH;
+    measure();
   }
   resize();
   window.addEventListener('resize', resize);
+  const ro = new ResizeObserver(measure);
+  ro.observe(document.body);
 
   // ---------------------------------------------------------------- trajet
-  const camCurve = new THREE.CatmullRomCurve3(STATIONS.map((s) => s.p), false, 'centripetal');
-  const lookCurve = new THREE.CatmullRomCurve3(STATIONS.map((s) => s.l), false, 'centripetal');
-  const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
-  const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-  const smooth = (t: number) => t * t * (3 - 2 * t);
-  let lastChapter = -1;
-  function readScroll() {
-    const vh = window.innerHeight;
-    let i = 0;
-    for (let k = chapters.length - 1; k >= 0; k--) if (chapters[k].getBoundingClientRect().top <= 1 || k === 0) { i = k; break; }
-    if (i !== lastChapter) { lastChapter = i; opts.onChapter?.(i); }
-    const r = chapters[i].getBoundingClientRect();
-    const p = clamp(-r.top / Math.max(1, chapters[i].offsetHeight - vh));
-    if (i >= STOPS.length - 1) return { c: STOPS.length - 1, idx: STOPS[STOPS.length - 1] };
-    // halte au début du chapitre, trajet ensuite
-    const t = smooth(clamp((p - 0.38) / 0.62));
-    return { c: i + t, idx: STOPS[i] + (STOPS[i + 1] - STOPS[i]) * t };
+  const keys: Key[] = makePath(city.keys);
+  const camCurve = new THREE.CatmullRomCurve3(keys.map((k) => k.p), false, 'centripetal');
+  const lookCurve = new THREE.CatmullRomCurve3(keys.map((k) => k.l), false, 'centripetal');
+  const isStop = (k: Key) => (k.hold ?? 0) > 0 || !!k.stop;
+  /** Position sur le trajet (en images clés, 3,5 = entre la 3e et la 4e) pour une position de lecture. */
+  function keyAt(s: number): number {
+    for (let k = 0; k < keys.length - 1; k++) {
+      const a = keys[k], b = keys[k + 1], start = a.at + (a.hold ?? 0);
+      if (s < start) return k;
+      if (s < b.at) {
+        const t = (s - start) / (b.at - start), sa = isStop(a), sb = isStop(b);
+        // départ et arrivée en douceur aux arrêts ; vitesse continue aux points de passage
+        const e = sa && sb ? t * t * (3 - 2 * t) : sa ? t * t * (2 - t) : sb ? 1 - (1 - t) * (1 - t) * (1 + t) : t;
+        return k + e;
+      }
+    }
+    return keys.length - 1;
   }
+  const lerpKey = (u: number, f: (k: Key) => number) => {
+    const k = Math.floor(u), t = u - k;
+    const a = f(keys[k]), b = f(keys[Math.min(keys.length - 1, k + 1)]);
+    return a + (b - a) * t * t * (3 - 2 * t);
+  };
 
   // ---------------------------------------------------------------- boucle
-  let xray = 0, xrayTarget = 0, raf = 0, time = 0, last = performance.now(), first = true, roll = 0, lastYaw = 0;
-  const camP = new THREE.Vector3(), camL = new THREE.Vector3(), tP = new THREE.Vector3(), tL = new THREE.Vector3(), tmp = new THREE.Vector3(), proj = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
+  let xray = 0, xrayTarget = 0, raf = 0, time = 0, last = performance.now(), roll = 0, lastYaw = 0;
+  let s = readScroll(), lastChapter = -1;
+  const timers: Timers = { order: 0, coucou: 0, gym: 0, tv: 0, film: 0, sms: 0 };
+  const camP = new THREE.Vector3(), camL = new THREE.Vector3(), proj = new THREE.Vector3();
   let transparentNow = false;
   let shadowExtent = 0;
+  // qualité adaptative : on mesure la durée des images une fois la ville compilée
+  let ema = 16, slowFor = 0, level = 0, started = 0;
+  function degrade() {
+    level++;
+    if (level === 1 && gtao) { gtao.enabled = false; gtao = null; }
+    else if (level <= 3) { pixelRatio = Math.max(0.75, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); }
+    else if (level === 4) { bloom.enabled = false; sun.shadow.map?.dispose(); sun.shadow.map = null; sun.shadow.mapSize.set(1024, 1024); }
+  }
 
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    const raw = Math.max(0, now - last);
+    const dt = Math.min(0.05, raw / 1000);
     last = now;
     if (!reduceMotion) time += dt;
+    if (adaptive && level < 4) {
+      started += dt;
+      if (started > 3 && raw < 200) {
+        ema += (raw - ema) * 0.05;
+        slowFor = ema > 25 ? slowFor + dt : Math.max(0, slowFor - dt);
+        if (slowFor > 2) { degrade(); slowFor = 0; ema = 16; }
+      }
+    }
 
-    const { c, idx } = readScroll();
-    const u = idx / (STATIONS.length - 1);
-    camCurve.getPoint(u, tP); lookCurve.getPoint(u, tL);
-    if (!reduceMotion) { tmp.copy(tP).sub(tL).applyAxisAngle(up, Math.sin(time * 0.2) * 0.03); tP.copy(tL).add(tmp); }
-    if (first) { camP.copy(tP); camL.copy(tL); first = false; }
-    const k = reduceMotion ? 1 : 1 - Math.exp(-dt * 6);
-    camP.lerp(tP, k); camL.lerp(tL, k);
+    // la lecture suit le défilement avec un peu d'inertie : la caméra glisse au lieu de sauter
+    const goal = readScroll();
+    s += (goal - s) * (reduceMotion ? 1 : 1 - Math.exp(-dt * 4.5));
+    if (Math.abs(goal - s) < 1e-4) s = goal;
+    const chapter = Math.floor(goal);
+    if (chapter !== lastChapter) { lastChapter = chapter; opts.onChapter?.(chapter); }
+
+    const u = keyAt(s);
+    const n = keys.length - 1;
+    camCurve.getPoint(u / n, camP); lookCurve.getPoint(u / n, camL);
     camera.position.copy(camP);
     camera.up.set(0, 1, 0);
     camera.lookAt(camL);
-    // légère inclinaison dans les virages, comme une caméra embarquée
+    // légère inclinaison dans les virages, comme une caméra embarquée ; jamais dans les pièces
     const yaw = Math.atan2(camL.x - camP.x, camL.z - camP.z);
     let dy = yaw - lastYaw; if (dy > Math.PI) dy -= Math.PI * 2; if (dy < -Math.PI) dy += Math.PI * 2;
     lastYaw = yaw;
-    const targetRoll = reduceMotion || dt === 0 ? 0 : clamp((dy / dt) * 0.06, -0.06, 0.06);
+    const fovKey = lerpKey(u, (k) => k.fov ?? 42);
+    const targetRoll = reduceMotion || dt === 0 || fovKey > 44 ? 0 : clamp((dy / dt) * 0.05, -0.05, 0.05);
     roll += (targetRoll - roll) * (1 - Math.exp(-dt * 4));
     camera.rotateZ(roll);
+
+    // champ : élargi dans les pièces et sur écran étroit (on n'y recule pas, on traverserait les murs)
+    camera.fov = camera.aspect < 1 ? fovKey + (1 - camera.aspect) * 34 : fovKey;
+    // gros plans : l'objet regardé se décale pour laisser la place au texte
+    const focus = lerpKey(u, (k) => k.focus ?? 0);
+    const side = sides[Math.min(sides.length - 1, Math.floor(s))] ?? 'left';
+    let sx = 0, sy = 0;
+    if (viewW >= 640) sx = (side === 'right' ? -1 : 1) * Math.min(0.42, 470 / viewW) * focus;
+    else sy = 0.36 * focus;
+    if (Math.abs(sx) + Math.abs(sy) > 1e-3) camera.setViewOffset(viewW, viewH, -sx * viewW / 2, sy * viewH / 2, viewW, viewH);
+    else { camera.clearViewOffset(); camera.updateProjectionMatrix(); }
 
     // ombres : la boîte d'ombre suit le regard et s'élargit quand on prend de la hauteur
     const ext = clamp(camP.y * 1.3 + 25, 38, 140);
@@ -208,17 +276,25 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     sun.target.position.set(camL.x, 0, camL.z);
     sun.position.copy(sun.target.position).addScaledVector(sunDir, 200);
 
-    // toits soulevés
-    (Object.keys(ROOF_STOP) as (keyof typeof ROOF_STOP)[]).forEach((name) => {
-      const lift = ease(clamp(1 - Math.abs(c - ROOF_STOP[name]) * 1.5));
-      const kb = city.keys[name];
-      kb.roof.position.y = kb.height + lift * 5;
-      kb.roof.rotation.x = -lift * 0.2;
+    // scènes des bâtiments : un chronomètre par scène, remis à zéro si l'on remonte
+    (Object.keys(TRIGGERS) as (keyof Timers)[]).forEach((k) => {
+      timers[k] = s >= TRIGGERS[k] ? (reduceMotion ? 10 : timers[k] + dt) : 0;
     });
+    city.keys.update(s, time, reduceMotion ? 0 : dt, timers);
+
+    // dans une pièce : la lampe s'y allume ; dans la salle obscure, le jour s'éteint
+    let inside = 0, room: KeyName = 'bakery';
+    (Object.keys(INSIDE) as KeyName[]).forEach((k) => { const b = band(s, INSIDE[k]); if (b > inside) { inside = b; room = k; } });
+    const dark = band(s, DARK);
+    lamp.position.copy(B[room].light);
+    lamp.intensity = inside * 9 * (1 - dark * 0.9);
+    scene.environmentIntensity = 1 - dark * 0.85;
+    hemi.intensity = 0.35 * (1 - dark * 0.9);
 
     // rayons X : sol et murs s'effacent ; sous la place, toujours
     xray += (xrayTarget - xray) * (reduceMotion ? 1 : 0.08);
-    const see = Math.max(xray, clamp(1 - Math.abs(c - UNDERGROUND_STOP) * 1.3));
+    const down = band(s, UNDERGROUND);
+    const see = Math.max(xray, down);
     const opacity = 1 - see * 0.85;
     const nowTransparent = opacity < 0.995;
     if (nowTransparent !== transparentNow) {
@@ -231,7 +307,6 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     city.roomLights[0].intensity = see * 14;
     city.roomLights[1].intensity = see * 10;
     // sous terre, on ne voit plus le ciel (il serait vu par en dessous) : fond sombre
-    const down = clamp(1 - Math.abs(c - UNDERGROUND_STOP) * 1.3);
     sky.visible = down < 0.5;
     fog.color.copy(fogDay).lerp(fogDown, down);
     fog.density = fogDensity * (1 - down * 0.6);
@@ -245,17 +320,12 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     a.jet.scale.y = 1 + Math.sin(time * 5) * 0.12;
     const rp = (time * 0.6) % 1; a.ripple.scale.setScalar(0.5 + rp * 3); (a.ripple.material as THREE.MeshStandardMaterial).opacity = 0.6 * (1 - rp);
     a.jib.rotation.y = Math.sin(time * 0.12) * 1.3; a.load.rotation.y = Math.sin(time * 0.8) * 0.15;
-    a.baker.rotation.y = Math.sin(time * 0.7) * 0.8;
-    a.armL.rotation.z = -0.3 - Math.abs(Math.sin(time * 2.2)) * 2.4; a.armR.rotation.z = 0.3 + Math.abs(Math.sin(time * 2.2)) * 2.4;
-    a.bell.emissiveIntensity = Math.sin(time * 1.5) > 0.7 ? 2 : 0;
-    a.bakeryPhone.emissiveIntensity = 1.2 + Math.sin(time * 4) * 0.6;
-    a.assoPhones.forEach((m, i) => { m.emissiveIntensity = Math.sin(time * 3 - i) > 0.5 ? 2 : 0.4; });
 
     // étiquettes, en vue d'ensemble
-    const show = clamp(1 - Math.abs(c - 1) * 1.6);
+    const show = band(s, [0.6, 0.95, 1.4, 1.7]);
     for (const t of tags) {
-      proj.copy(ANCHORS[t.at]).project(camera);
-      const x = (proj.x + 1) / 2 * window.innerWidth, y = (1 - proj.y) / 2 * window.innerHeight;
+      proj.copy(anchors[t.at]).project(camera);
+      const x = (proj.x + 1) / 2 * viewW, y = (1 - proj.y) / 2 * viewH;
       let o = proj.z < 1 ? show : 0;
       if (t.at === 'server') o *= see;
       t.el.style.opacity = o.toFixed(2);
@@ -273,6 +343,7 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     dispose() {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
+      ro.disconnect();
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
         m.geometry?.dispose?.();
@@ -286,6 +357,8 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     },
   };
 }
+
+function clamp(x: number, a = 0, b = 1) { return Math.min(b, Math.max(a, x)); }
 
 /** Carte d'environnement équirectangulaire peinte : zénith, horizon voilé, sol, soleil. */
 function paintEnvironment(sunDir: THREE.Vector3): THREE.Texture {
