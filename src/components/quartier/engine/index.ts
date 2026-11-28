@@ -453,7 +453,14 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     try {
       for (const on of [!was, was]) {
         set(on);
-        await renderer.compileAsync(scene, camera);
+        // la ville est rendue dans la cible du composer, pas à l'écran : sans rendu tonal ni
+        // conversion sRGB (OutputPass s'en charge). Compilés écran lié, les programmes avaient
+        // TONE_MAPPING en plus et ne servaient jamais. three lit la cible pendant la partie
+        // synchrone de compileAsync : on la relâche aussitôt.
+        renderer.setRenderTarget(target);
+        const compiled = renderer.compileAsync(scene, camera);
+        renderer.setRenderTarget(null);
+        await compiled;
         if (!alive) return;
       }
     } finally {

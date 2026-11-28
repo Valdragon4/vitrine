@@ -21,6 +21,33 @@ import { dressLate } from './pbr';
 
 type Mat = THREE.MeshStandardMaterial;
 
+/**
+ * UV0 en mètres, projection plane selon la normale de chaque sommet : l'équivalent de `metric_uv`
+ * des scripts Blender (u = haut × n, v = n × u ; le repère y-haut du glTF n'y change rien).
+ * L'UV d'origine (atlas d'occlusion) est gardée en UV1. Positions prises dans le repère du modèle
+ * (`matrix`), en mètres : les nœuds exportés sont mis à l'échelle (quantification).
+ */
+function metricUv(geo: THREE.BufferGeometry, matrix: THREE.Matrix4) {
+  if (geo.userData.metricUv) return;
+  const pos = geo.getAttribute('position'), nor = geo.getAttribute('normal');
+  if (!pos || !nor) return;
+  geo.setAttribute('uv1', geo.getAttribute('uv'));
+  const nm = new THREE.Matrix3().getNormalMatrix(matrix);
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0), x = new THREE.Vector3(1, 0, 0);
+  const out = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i).applyMatrix4(matrix);
+    n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
+    u.crossVectors(up, n);
+    if (u.lengthSq() < 1e-8) u.copy(x); else u.normalize();
+    v.crossVectors(n, u).normalize();
+    out[i * 2] = p.dot(u); out[i * 2 + 1] = p.dot(v);
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(out, 2));
+  geo.userData.metricUv = true;
+}
+
 export interface Kit {
   tex: Textures;
   rnd: Rnd;
@@ -125,17 +152,42 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
    */
   const adoptModel = (group: THREE.Group, keep: Set<THREE.Object3D>) => (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => {
     group.children.forEach((o) => { if (!keep.has(o)) o.visible = false; });
+    root.updateMatrixWorld(true);
+    const surfaceOf = (mat: THREE.Material) => {
+      const [kind, name] = (mat.name || '').split(':');
+      return kind === 'surface' ? (tex as unknown as Record<string, Surface | undefined>)[name] : undefined;
+    };
+    /** Occlusion cuite relue sur la seconde UV (même image, envoyée une seule fois). */
+    const aoOnUv1 = new Map<THREE.Texture, THREE.Texture>();
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.castShadow = true; mesh.receiveShadow = true;
-      const list = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mat) => {
-        const [kind, name, tint] = (mat.name || '').split(':');
-        const s = kind === 'surface' ? (tex as unknown as Record<string, Surface | undefined>)[name] : undefined;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      // L'export glTF ne garde que les UV lues par une texture : une matière `surface:*` n'y lit que
+      // l'atlas d'occlusion, si bien que son UV en mètres est perdue et que l'atlas arrive en UV0.
+      // Les matières photographiques s'y étiraient (un motif de 2 m sur toute la façade : aplat sans
+      // grain). On refait l'UV en mètres comme `metric_uv` (tools/quartier/commun.py) et l'atlas passe en UV1.
+      const remap = mats.every((m) => !!surfaceOf(m)) && !mesh.geometry.getAttribute('uv1') && !!mesh.geometry.getAttribute('uv');
+      if (remap) metricUv(mesh.geometry, mesh.matrixWorld);
+      const list = mats.map((mat) => {
+        const tint = (mat.name || '').split(':')[2];
+        const name = (mat.name || '').split(':')[1];
+        const s = surfaceOf(mat);
         if (!s) { onMaterial(mat); return mat; }
         const src = mat as THREE.MeshStandardMaterial;
         const m = surfaceMat(s, tint || '#ffffff', {}, false);
-        if (src.aoMap) { m.aoMap = src.aoMap; m.aoMapIntensity = 1; m.userData.bakedAo = true; }
+        // teinte choisie dans Blender comme couleur vue : la photo n'apporte que son grain (pbr.ts)
+        if (tint && tint.toLowerCase() !== '#ffffff') m.userData.tinted = true;
+        if (src.aoMap) {
+          let ao = src.aoMap;
+          if (remap) {
+            ao = aoOnUv1.get(src.aoMap) ?? src.aoMap.clone();
+            ao.channel = 1;
+            aoOnUv1.set(src.aoMap, ao);
+          }
+          m.aoMap = ao; m.aoMapIntensity = 1; m.userData.bakedAo = true;
+        }
         dressLate(m, name);
         onMaterial(m);
         return m;
