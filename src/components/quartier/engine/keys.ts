@@ -21,6 +21,22 @@ import { dressLate } from './pbr';
 
 type Mat = THREE.MeshStandardMaterial;
 
+/** Boîte où certaines matières d'un modèle ne s'affichent pas (repère du bâtiment, en mètres). */
+interface Cut { min: [number, number, number]; max: [number, number, number]; mats: string[] }
+
+/**
+ * Plans de découpe d'une boîte, pour `clipIntersection` : three n'efface un fragment que s'il est
+ * du côté négatif de tous les plans, c'est-à-dire dans la boîte. Normales vers l'extérieur.
+ */
+function boxCut(c: Cut, toWorld: THREE.Matrix4): THREE.Plane[] {
+  const [x0, y0, z0] = c.min, [x1, y1, z1] = c.max;
+  return [
+    new THREE.Plane(new THREE.Vector3(1, 0, 0), -x1), new THREE.Plane(new THREE.Vector3(-1, 0, 0), x0),
+    new THREE.Plane(new THREE.Vector3(0, 1, 0), -y1), new THREE.Plane(new THREE.Vector3(0, -1, 0), y0),
+    new THREE.Plane(new THREE.Vector3(0, 0, 1), -z1), new THREE.Plane(new THREE.Vector3(0, 0, -1), z0),
+  ].map((p) => p.applyMatrix4(toWorld));
+}
+
 /**
  * UV0 en mètres, projection plane selon la normale de chaque sommet : l'équivalent de `metric_uv`
  * des scripts Blender (u = haut × n, v = n × u ; le repère y-haut du glTF n'y change rien).
@@ -150,8 +166,10 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
    * Adoption d'un modèle Blender (tools/quartier/) : l'enveloppe procédurale se masque, ce qui vit
    * (`keep` : écrans, affiches, faisceau…) reste. Les matières `surface:<nom>:<teinte>` du modèle
    * deviennent les matières photographiques partagées de la ville, en gardant l'occlusion cuite.
+   * `cuts` : boîtes (repère du bâtiment) où les matières nommées ne s'affichent pas, pour ouvrir un
+   * passage qu'un modèle déjà exporté bouche (voir `boxCut`).
    */
-  const adoptModel = (group: THREE.Group, keep: Set<THREE.Object3D>) => (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => {
+  const adoptModel = (group: THREE.Group, keep: Set<THREE.Object3D>, cuts: Cut[] = []) => (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => {
     root.updateMatrixWorld(true);
     const surfaceOf = (mat: THREE.Material) => {
       const [kind, name] = (mat.name || '').split(':');
@@ -188,6 +206,8 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
           }
           m.aoMap = ao; m.aoMapIntensity = 1; m.userData.bakedAo = true;
         }
+        const cut = cuts.find((c) => c.mats.includes(mat.name));
+        if (cut) { m.clippingPlanes = boxCut(cut, group.matrixWorld); m.clipIntersection = true; }
         dressLate(m, name);
         onMaterial(m);
         return m;
@@ -468,7 +488,12 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     return {
       kb: { group, chimney: group, x: K.x, z: K.z, light: world(group, fc, 3.2, 0.5), tag: world(group, 0, HH + 3.4, 0) },
       tv: focusOf(tv, 0.64), film: focusOf(film, 2.7), tvTex, beamM,
-      adopt: adoptModel(group, new Set<THREE.Object3D>([tv, film, beam, ...posters])),
+      // Le modèle exporté (avant le correctif de tools/quartier/salle_des_fetes.py) a l'enduit et le
+      // lambris intérieurs de la façade pleins, sans la porte : la caméra, qui entre par là, les
+      // traversait (s = 4,2). On les ouvre à la porte, x de -5,1 à -3,3, jusqu'à 2,7 m.
+      adopt: adoptModel(group, new Set<THREE.Object3D>([tv, film, beam, ...posters]), [
+        { min: [-5.1, -0.1, 3.1], max: [-3.3, 2.7, 3.26], mats: ['surface:plaster:#f3e6d0', 'surface:wood:#6e4a32'] },
+      ]),
     };
   })();
 

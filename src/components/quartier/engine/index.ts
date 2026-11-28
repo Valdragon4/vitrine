@@ -73,6 +73,7 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   renderer.toneMappingExposure = 0.9;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
+  renderer.localClippingEnabled = true; // découpes des modèles (keys.ts, `cuts`)
   renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap est déprécié depuis three r18x
 
   const scene = new THREE.Scene();

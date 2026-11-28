@@ -83,9 +83,16 @@ B.box(VERRE, -2.5, 1.55, D / 2 + 0.1, 0.76, 1.06, 0.01)
 # dedans : carrelage, lambris, enduit, plafond, suspensions, billetterie, cordons, tapis
 B.box(CARRELAGE, fc + T / 2, 0.03, 0, fw - T - 0.02, 0.06, D - 2 * T - 0.02)
 B.box(ENDUIT_INT, fc + T / 2, HL - 0.06, 0, fw - T - 0.02, 0.12, D - 2 * T - 0.02)   # plafond, entre les murs (aucune face confondue)
-for (x, z, w, d) in [(fc, -D / 2 + T + 0.02, fw - 2 * T, 0.03), (fx0 + T + 0.02, 0, 0.03, D - 2 * T), (fc, D / 2 - T - 0.02, fw - 2 * T, 0.03)]:
+for (x, z, w, d) in [(fc, -D / 2 + T + 0.02, fw - 2 * T, 0.03), (fx0 + T + 0.02, 0, 0.03, D - 2 * T)]:
     B.box(ENDUIT_INT, x, HL / 2, z, w if w > 0.05 else 0.03, HL - 0.1, d)            # enduit intérieur sur la brique
     B.box(BOIS_SOMBRE, x, 0.55, z, (w if w > 0.05 else 0.04) + (0.02 if w > 0.05 else 0), 1.1, d + 0.02)
+# façade : enduit et lambris percés à la porte (pleins, ils la bouchaient de l'intérieur et la
+# caméra, qui entre par là, les traversait)
+zi = D / 2 - T - 0.02
+for (a, b) in ((fx0 + T, DOOR[0]), (DOOR[1], fx1 - T)):
+    B.box(ENDUIT_INT, (a + b) / 2, HL / 2, zi, b - a, HL - 0.1, 0.03)
+    B.box(BOIS_SOMBRE, (a + b) / 2, 0.55, zi, b - a, 1.1, 0.05)
+B.box(ENDUIT_INT, (DOOR[0] + DOOR[1]) / 2, (DOOR[3] + HL - 0.05) / 2, zi, DOOR[1] - DOOR[0], HL - 0.05 - DOOR[3], 0.03)
 B.box(TAPIS, -3.3, 0.065, 0.6, 3.2, 0.01, 1.2)
 for x in (-4.3, -3.3, -2.3):
     B.cyl(LAITON, (x, 0.06, 1.35), (x, 1.0, 1.35), 0.025, 10)
