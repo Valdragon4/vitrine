@@ -124,9 +124,12 @@ texture** : leurs matières s'appellent `surface:<nom>:<teinte>` et le moteur
 leur substitue la matière photographique partagée de la ville (`engine/keys.ts`,
 `adoptModel`), en gardant l'occlusion cuite. Chacun pèse 0,3 à 0,4 Mo.
 
-Compression : `gltf-transform optimize … --palette false` (sans quoi l'étape
-« palette » fond les matières sans texture et efface leurs noms), puis ETC1S
-en haute ; en basse, l'occlusion en 512.
+Compression : en haute, ETC1S **d'abord**, puis `gltf-transform optimize
+--compress meshopt --texture-compress false --palette false` (dans l'autre
+ordre, l'étape ETC1S réécrit la géométrie sans meshopt : +50 % de poids ;
+sans `--palette false`, l'étape « palette » fond les matières sans texture et
+efface leurs noms) ; en basse, l'occlusion réduite à 512, puis la même étape
+`optimize`.
 
 Pièges vécus : murs de 30 cm (faces intérieures à 30 cm de l'extérieur) : ce
 que le moteur pose contre un mur (écran, télé, affiches) doit être devant ;
