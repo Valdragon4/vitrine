@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { makeLoaders, MODELS, SKY, skyRotation } from './assets';
 import { buildCity } from './city';
 import { buildLife } from './life';
 import { makeTextures } from './textures';
@@ -57,8 +58,11 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
   let pixelRatio = Math.min(quality === 'high' ? 1.5 : 1.25, window.devicePixelRatio || 1);
   renderer.setPixelRatio(pixelRatio);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.5;
+  // Neutral (Khronos PBR Neutral) : les couleurs des textures et des écrans restent
+  // celles de l'image source, seules les hautes lumières sont compressées. AgX
+  // délavait les écrans (le rendu tonal s'applique à toute l'image, écrans compris).
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 0.9;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap est déprécié depuis three r18x
@@ -67,41 +71,46 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.08, 3000);
 
   // ---------------------------------------------------------------- ciel et lumière
-  // Après-midi de fin d'été : soleil assez bas pour des ombres longues.
-  const elevation = 26, azimuth = 100;
+  // Après-midi d'automne : le soleil est celui de la photo du ciel (29° au-dessus de l'horizon).
+  const loaders = makeLoaders(renderer);
+  const elevation = SKY.sunElevation, azimuth = 100;
   const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elevation), THREE.MathUtils.degToRad(azimuth));
-  const sky = new Sky();
-  sky.scale.setScalar(5000);
-  const su = sky.material.uniforms;
-  su.turbidity.value = 5.5; su.rayleigh.value = 1.4; su.mieCoefficient.value = 0.004; su.mieDirectionalG.value = 0.82;
-  su.sunPosition.value.copy(sunDir);
-  scene.add(sky);
 
-  // Lumière d'ambiance et reflets : une carte peinte (ciel, horizon, sol, halo du soleil).
-  // Calculer cette carte depuis le shader de ciel produit des NaN sous l'horizon sur
-  // certains GPU, qui noircissent toute l'image dans le tampon flottant.
+  // Ciel photographié (HDRI, soleil écrêté) : fond visible, lumière d'ambiance et reflets.
+  // À défaut, une carte peinte (la calculer depuis un shader de ciel donnait des NaN
+  // sous l'horizon sur certains GPU, qui noircissaient toute l'image).
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = paintEnvironment(sunDir);
-  const envRT = pmrem.fromEquirectangular(envTex);
-  envTex.dispose();
+  const fogDown = new THREE.Color('#15171b');
+  let skyTex: THREE.Texture | null = null;
+  try {
+    skyTex = await loaders.hdr.loadAsync(SKY.url);
+    skyTex.mapping = THREE.EquirectangularReflectionMapping;
+  } catch (err) { console.warn('Quartier : ciel HDR indisponible, carte peinte', err); }
+  const envSource = skyTex ?? paintEnvironment(sunDir);
+  const envRT = pmrem.fromEquirectangular(envSource);
+  if (!skyTex) envSource.dispose();
   scene.environment = envRT.texture;
   scene.environmentIntensity = 1.0;
+  const rot = skyRotation(sunDir);
+  scene.environmentRotation.set(0, rot, 0);
+  scene.backgroundRotation.set(0, rot, 0);
+  const skyBackground: THREE.Texture | THREE.Color = skyTex ?? new THREE.Color('#c3cfd9');
+  scene.background = skyBackground;
 
-  // brume : la couleur de l'horizon, pour que la ville se fonde au loin
+  // brume : la couleur de l'horizon de ce ciel, pour que la ville s'y fonde au loin
   const fogDensity = quality === 'high' ? 0.0009 : 0.0012;
-  const fogDay = new THREE.Color('#c3cfd9'), fogDown = new THREE.Color('#15171b');
+  const fogDay = new THREE.Color('#cbd6df');
   const fog = new THREE.FogExp2(fogDay.getHex(), fogDensity);
   scene.fog = fog;
-  scene.background = fogDown;
 
-  const sun = new THREE.DirectionalLight('#ffe4c2', 4.2);
+  const sun = new THREE.DirectionalLight('#fff0dc', 3.4);
   sun.castShadow = true;
   const shadowSize = quality === 'high' ? 2048 : 1024;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03;
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 400;
   scene.add(sun, sun.target);
-  const hemi = new THREE.HemisphereLight('#cfe0ff', '#5a4a38', 0.35);
+  const hemi = new THREE.HemisphereLight('#cfe0ff', '#5a4a38', 0.15);
   scene.add(hemi);
   // Une seule lampe d'intérieur, déplacée dans le bâtiment où l'on entre :
   // le nombre de lumières reste fixe, aucun matériau n'est recompilé en chemin.
@@ -145,6 +154,8 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.5, 0.93);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  // sans MSAA (qualité basse), un anticrénelage en fin de chaîne : les arêtes fines ne scintillent plus
+  if (quality === 'low') composer.addPass(new SMAAPass());
 
   // ---------------------------------------------------------------- défilement
   // Positions des chapitres mises en cache (lire la mise en page à chaque image coûte).
@@ -283,13 +294,18 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     city.keys.update(s, time, reduceMotion ? 0 : dt, timers);
 
     // dans une pièce : la lampe s'y allume ; dans la salle obscure, le jour s'éteint
-    let inside = 0, room: KeyName = 'bakery';
-    (Object.keys(INSIDE) as KeyName[]).forEach((k) => { const b = band(s, INSIDE[k]); if (b > inside) { inside = b; room = k; } });
+    // la lampe s'allume dès qu'on approche (vue de la rue, la boutique n'est pas un trou noir),
+    // et donne toute sa lumière une fois dedans
+    let inside = 0, near = 0, room: KeyName = 'bakery';
+    (Object.keys(INSIDE) as KeyName[]).forEach((k) => {
+      const r = INSIDE[k], b = band(s, r), n = band(s, [r[0] - 0.3, r[1] - 0.2, r[2] + 0.1, r[3] + 0.2]);
+      if (Math.max(b, n) > Math.max(inside, near)) { inside = b; near = n; room = k; }
+    });
     const dark = band(s, DARK);
     lamp.position.copy(B[room].light);
-    lamp.intensity = inside * 9 * (1 - dark * 0.9);
+    lamp.intensity = Math.max(inside * 9, near * 6) * (1 - dark * 0.9);
     scene.environmentIntensity = 1 - dark * 0.85;
-    hemi.intensity = 0.35 * (1 - dark * 0.9);
+    hemi.intensity = 0.15 * (1 - dark * 0.9);
 
     // rayons X : sol et murs s'effacent ; sous la place, toujours
     xray += (xrayTarget - xray) * (reduceMotion ? 1 : 0.08);
@@ -307,7 +323,7 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     city.roomLights[0].intensity = see * 14;
     city.roomLights[1].intensity = see * 10;
     // sous terre, on ne voit plus le ciel (il serait vu par en dessous) : fond sombre
-    sky.visible = down < 0.5;
+    scene.background = down < 0.5 ? skyBackground : fogDown;
     fog.color.copy(fogDay).lerp(fogDown, down);
     fog.density = fogDensity * (1 - down * 0.6);
     for (const p of pulses) { const v = (time * 0.3 + p.o) % 1; p.c.getPoint(v, p.m.position); (p.m.material as THREE.MeshBasicMaterial).opacity = see * Math.sin(v * Math.PI); }
@@ -338,10 +354,31 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   }
   raf = requestAnimationFrame(frame);
 
+  // Bâtiments modélisés : chargés après la première image, ils remplacent l'enveloppe procédurale.
+  let alive = true;
+  loaders.gltf.loadAsync(MODELS.bakery[quality]).then((g) => {
+    if (!alive) return;
+    city.keys.adopt.bakery?.(g.scene, (m) => {
+      const st = m as THREE.MeshStandardMaterial;
+      // reflets mesurés : verre, laiton et zinc du modèle sont trop lisses sous ce ciel lumineux
+      if (st.isMeshStandardMaterial) {
+        if (st.metalness > 0.5) st.roughness = Math.max(st.roughness, 0.35);
+        st.envMapIntensity = st.transparent ? 0.5 : 0.85;
+        if (st.transparent) st.roughness = Math.max(st.roughness, 0.1);
+        if (st.aoMap) st.aoMapIntensity = 0.8;
+      }
+      if (m.transparent) return; // vitres : toujours transparentes, hors du fondu des rayons X
+      m.transparent = transparentNow; m.depthWrite = !transparentNow;
+      city.fade.push(m);
+    });
+  }).catch((err) => console.warn('Quartier : modèle de la boulangerie indisponible, version procédurale gardée', err));
+
   return {
     setXray(on) { xrayTarget = on ? 1 : 0; },
     dispose() {
+      alive = false;
       cancelAnimationFrame(raf);
+      loaders.dispose();
       window.removeEventListener('resize', resize);
       ro.disconnect();
       scene.traverse((o) => {

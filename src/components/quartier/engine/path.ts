@@ -11,6 +11,9 @@ import type { Focus, Keys, Timers } from './keys';
  * `fov` élargit le champ dans les pièces ; `focus` (0 à 1) décale l'image pour
  * que l'objet regardé ne passe pas sous le texte (voir `index.ts`).
  *
+ * Dans les rues, la caméra se tient sur les trottoirs ; quand elle traverse la
+ * chaussée, elle passe au-dessus du toit des voitures (plus de 3 m).
+ *
  * Les gros plans sont calculés depuis la position réelle des écrans
  * (`keys.focus`) : déplacer une tablette dans `keys.ts` déplace aussi la caméra.
  */
@@ -56,39 +59,39 @@ export function makePath(keys: Keys): Key[] {
     { at: 1.0, p: V(-92, 58, 86), l: V(0, 0, -4), hold: 0.4 },
     // rue du Four : on descend au ras du trottoir, on entre dans la boulangerie
     { at: 1.72, p: V(-26.4, 3.6, 15.4), l: V(40, 3.5, 16) },
-    { at: 1.9, p: V(-15, 2.3, 16.4), l: toWorld(B, 2.0, 1.5, 3.1) },
-    { at: 2.04, p: toWorld(B, 2.0, 1.65, 5.4), l: toWorld(B, 1.8, 1.45, 0), stop: true },
+    { at: 1.9, p: V(-14, 2.4, 19.7), l: toWorld(B, 1.0, 1.8, 3.1) },
+    { at: 2.04, p: toWorld(B, 2.0, 1.65, 4.6), l: toWorld(B, 1.8, 1.45, 0), stop: true },
     { at: 2.15, p: toWorld(B, 2.0, 1.6, 2.7), l: toWorld(B, 0.8, 1.25, 0.2), fov: 50 },
     closeUp(F.tablet, 2.26, 0.34, 40),
     { at: 2.7, p: toWorld(B, 1.9, 1.6, 2.4), l: toWorld(B, 2.1, 1.6, 7), fov: 50 },
-    { at: 2.8, p: toWorld(B, 2.0, 1.9, 5.8), l: V(20, 2.2, 15.5) },
+    { at: 2.8, p: toWorld(B, 2.0, 2.2, 4.7), l: V(20, 2.6, 15.5) },
     // avenue des Sports : un passant reçoit son coucou, puis la salle entière
-    { at: 2.96, p: V(5, 3.0, 17.4), l: V(45, 3, 16) },
-    { at: 3.08, p: V(17.2, 3.0, 15.4), l: V(18.5, 2.4, -6) },
-    { at: 3.18, p: V(18.4, 2.0, 12.2), l: V(16.3, 1.3, 7.6) },
+    { at: 2.96, p: V(5, 3.6, 16.0), l: V(45, 3.4, 16) },
+    { at: 3.08, p: V(16.6, 3.2, 13.4), l: V(17.5, 2.4, -6) },
+    { at: 3.18, p: V(16.6, 2.0, 12.2), l: V(16.3, 1.3, 7.6) },
     closeUp(F.passer, 3.29, 0.16, 40, -0.12, 0.62),
-    { at: 3.47, p: V(17.5, 1.75, toWorld(S, 2.7, 0, 0).z), l: toWorld(S, 2.7, 1.3, -1), stop: true },
+    { at: 3.47, p: V(16.9, 1.75, toWorld(S, 2.7, 0, 0).z), l: toWorld(S, 2.7, 1.3, -1), stop: true },
     { at: 3.57, p: toWorld(S, 2.7, 1.8, 1.7), l: toWorld(S, -0.6, 0.7, -0.9), hold: 0.13, fov: 54, focus: 0.6 },
     { at: 3.79, p: toWorld(S, 2.7, 1.75, 2.9), l: toWorld(S, 2.7, 1.8, 8) },
-    { at: 3.9, p: V(18.4, 2.8, 4.0), l: V(19, 3, -18) },
+    { at: 3.9, p: V(16.8, 3.2, 4.0), l: V(18, 3, -18) },
     // rue des Associations, salle des fêtes : le site sur la télé du hall, puis la séance
-    { at: 4.02, p: V(18.6, 3.4, -10.5), l: V(14, 3, -20) },
-    { at: 4.09, p: V(16.5, 2.6, -14.8), l: V(0, 2.4, -15.6) },
-    { at: 4.17, p: toWorld(C, -4.5, 1.85, 6.6), l: toWorld(C, -4.5, 1.6, 0), stop: true },
+    { at: 4.02, p: V(16.8, 3.6, -10.5), l: V(14, 3, -20) },
+    { at: 4.09, p: V(16.0, 2.6, -12.4), l: V(0, 2.4, -13) },
+    { at: 4.17, p: toWorld(C, -4.5, 1.85, 4.6), l: toWorld(C, -4.5, 1.6, 0), stop: true },
     { at: 4.25, p: toWorld(C, -4.5, 1.7, 2.8), l: toWorld(C, -5.2, 1.8, -0.4), fov: 50 },
     closeUp(F.tv, 4.33, 0.13, 42, 0, 0.36),
     { at: 4.52, p: toWorld(C, -3.7, 1.75, 0.15), l: toWorld(C, 2, 1.9, -0.2), fov: 52 },
     { at: 4.57, p: toWorld(C, -2.5, 1.95, 0), l: toWorld(C, 3, 2.2, -0.4), fov: 54 },
     { at: 4.63, p: toWorld(C, -1.6, 2.45, -1.5), l: toWorld(C, 5.7, 2.3, 0.3), hold: 0.13, fov: 54, focus: 0.5 },
     { at: 4.82, p: toWorld(C, -1.65, 1.75, 2.4), l: toWorld(C, -1.65, 1.6, 8), fov: 50 },
-    { at: 4.9, p: toWorld(C, -1.65, 2.1, 6.2), l: V(-20, 2, -15) },
+    { at: 4.9, p: toWorld(C, -1.65, 2.1, 4.5), l: V(-20, 2, -12.5) },
     // maison des associations : un SMS part vers les adhérents
-    { at: 5.02, p: V(1.5, 2.4, -14.6), l: toWorld(A, 0, 1.6, 3.1) },
-    { at: 5.1, p: toWorld(A, 0, 1.7, 6.3), l: toWorld(A, 0, 1.4, 0), stop: true },
+    { at: 5.02, p: V(1.5, 2.4, -12.5), l: toWorld(A, 0, 1.6, 3.1) },
+    { at: 5.1, p: toWorld(A, 0, 1.7, 4.4), l: toWorld(A, 0, 1.4, 0), stop: true },
     { at: 5.19, p: toWorld(A, 0, 1.6, 2.7), l: toWorld(A, 0.6, 1.0, 0.3), fov: 50 },
     closeUp(F.phone, 5.28, 0.32, 40),
     { at: 5.7, p: toWorld(A, 0, 1.6, 2.4), l: toWorld(A, 0, 1.6, 7), fov: 50 },
-    { at: 5.8, p: toWorld(A, 0, 2.6, 6.9), l: V(-12, 0, -25) },
+    { at: 5.8, p: toWorld(A, 0, 3.8, 6.9), l: V(-12, 0, -25) },
     // sous la place, puis le chantier
     { at: 5.94, p: V(-6, 4, -20), l: V(-12, -3, -25) },
     { at: 6.1, p: V(-3, -4.3, -15.5), l: V(-12, -6.2, -27.5), hold: 0.38 },

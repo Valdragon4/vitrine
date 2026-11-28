@@ -77,7 +77,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
     iron: plain('#22262a', { roughness: 0.5, metalness: 0.6 }),
     gutter: plain('#5a5f64', { roughness: 0.4, metalness: 0.7 }),
     wood: surfaceMat(tex.wood, '#ffffff'),
-    glassShop: plain('#1d2a33', { roughness: 0.04, metalness: 0.4, envMapIntensity: 1.6 }),
+    glassShop: plain('#1d2a33', { roughness: 0.12, metalness: 0.3, envMapIntensity: 0.7 }),
     concrete: surfaceMat(tex.concrete, '#ffffff'),
     dirt: surfaceMat(tex.soil, '#b89a7a', { roughness: 1 }),
   };
@@ -91,7 +91,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   // Fenêtres : instanciées (des milliers), un maillage par pièce.
   const winGlass: THREE.Matrix4[] = [], winLit: THREE.Matrix4[] = [], winBar: THREE.Matrix4[] = [], winSill: THREE.Matrix4[] = [];
   const shutters: THREE.Matrix4[][] = shutterMats.map(() => []);
-  const glassMat = plain('#41525f', { roughness: 0.06, metalness: 0.6, envMapIntensity: 2.4 });
+  const glassMat = plain('#41525f', { roughness: 0.12, metalness: 0.3, envMapIntensity: 0.7 });
   const litMat = new THREE.MeshStandardMaterial({ color: '#f5dfae', emissive: '#f2c98a', emissiveIntensity: 0.35, roughness: 0.2, transparent: true });
   fade.push(litMat);
   const frameMat = plain('#f3f1ea', { roughness: 0.5 });
@@ -284,7 +284,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   batch.add(new THREE.CylinderGeometry(2.1, 2.3, 0.65, 40), fountainStone, new THREE.Matrix4().multiplyMatrices(PZ, place(0, 0.33, 0)));
   batch.add(new THREE.CylinderGeometry(0.35, 0.5, 1.4, 20), fountainStone, new THREE.Matrix4().multiplyMatrices(PZ, place(0, 0.9, 0)));
   batch.add(new THREE.CylinderGeometry(0.9, 0.6, 0.25, 24), fountainStone, new THREE.Matrix4().multiplyMatrices(PZ, place(0, 1.6, 0)));
-  const water = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 1.95, 0.05, 40), new THREE.MeshStandardMaterial({ color: '#4d7f99', roughness: 0.02, metalness: 0.3, envMapIntensity: 2 }));
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 1.95, 0.05, 40), new THREE.MeshStandardMaterial({ color: '#4d7f99', roughness: 0.08, metalness: 0.1, envMapIntensity: 0.8 }));
   water.position.set(-12, 0.6, -25); scene.add(water);
   const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.12, 1.2, 10), new THREE.MeshStandardMaterial({ color: '#d8f0fb', transparent: true, opacity: 0.6, roughness: 0.05 }));
   jet.position.set(-12, 2.3, -25); scene.add(jet);

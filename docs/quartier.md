@@ -79,27 +79,67 @@ les virages.
 
 ## Rendu
 
-- Ciel physique (`Sky`), soleil rasant d'après-midi, ombres dont la boîte suit le
-  regard.
-- Lumière d'ambiance et reflets tirés d'une carte d'environnement **peinte**.
-  La calculer depuis le shader de ciel produit des NaN sous l'horizon sur
-  certains GPU, ce qui noircit toute l'image dans le tampon flottant.
+- Ciel photographié : HDRI Poly Haven « Autumn Field (Pure Sky) » (CC0), soleil
+  écrêté par `tools/quartier/ciel.py`. Il sert de fond visible, de lumière
+  d'ambiance et de reflets ; il est tourné pour que son soleil coïncide avec la
+  lumière directionnelle (29° au-dessus de l'horizon), qui porte les ombres.
+  Laisser le soleil dans l'ambiance éclairerait l'intérieur des bâtiments.
+- Rendu tonal **Neutral** (Khronos PBR Neutral), exposition 0,9 : les couleurs
+  des textures et des écrans restent celles de la source. AgX, essayé, délavait
+  les écrans (le rendu tonal s'applique à toute l'image).
+- Reflets mesurés : le ciel photographié est bien plus lumineux que l'ancienne
+  carte peinte ; vitres, carrosseries et métaux ont un gain de reflet réduit.
 - Post-traitement : occlusion ambiante (GTAO, qualité haute seulement), léger
-  éclat lumineux, rendu ACES.
+  éclat lumineux ; SMAA en qualité basse (pas de MSAA).
 - Qualité basse automatique sur écran étroit ou mémoire faible ; `?qualite=basse`
-  ou `?qualite=haute` la force.
-- Qualité adaptative (sans paramètre) : si les images dépassent 25 ms pendant
-  deux secondes, le moteur retire l'occlusion ambiante, puis baisse la
-  résolution par paliers, puis l'éclat et la taille des ombres.
-- Voitures et passants sont instanciés (quelques appels de dessin pour tous) ;
-  chaque bâtiment visité est fusionné par matériau.
-- La ville alentour commence au bord du quartier, avec des façades peintes
-  (fenêtres, rez-de-chaussée).
+  ou `?qualite=haute` la force. Sans paramètre, la qualité s'allège seule si
+  les images dépassent 25 ms pendant deux secondes.
+- Voitures et passants instanciés ; chaque bâtiment visité est fusionné par
+  matériau. La ville alentour commence au bord du quartier, façades peintes.
+
+## Photoréalisme : la boulangerie pilote
+
+La boulangerie est modélisée dans Blender par script (`tools/quartier/`),
+avec des matériaux PBR CC0 et une occlusion cuite, puis chargée en glTF
+(meshopt, KTX2) après la première image. Elle remplace l'enveloppe
+procédurale ; la tablette, la boulangère et la fumée restent dans le moteur.
+Sans le fichier (ou si le décodage échoue), la version procédurale reste.
+
+| Fichier | Poids | Contenu |
+|---|---|---|
+| `public/quartier/boulangerie.glb` | 3,7 Mo | couleurs 1024, normales et ORM 512, KTX2 ETC1S |
+| `public/quartier/boulangerie-basse.glb` | 2,0 Mo | moitié de la résolution, JPEG |
+| `public/quartier/ciel.hdr` | 0,8 Mo | ciel HDR 1k |
+
+Fabrique, outils et commandes : `tools/quartier/README.md`. Provenance :
+`public/quartier/CREDITS.md`.
+
+## Écrans : les vrais logiciels
+
+Les écrans montrent les vraies applications, jamais des interfaces
+réinventées, avec des données fictives :
+
+- tablette de la boulangerie : page Commandes d'**Ordely** (dev, « Boulangerie
+  Martin ») ; la commande de Lucie, arrivée par SMS, s'ajoute à la liste ;
+- téléphone de l'association : **Akhilleus SMS** (écrire le rappel au groupe
+  Assemblée générale, puis le suivi de l'envoi, en cours puis terminé) ;
+- téléphones du Coucou : la notification d'**Akoucou** telle qu'Android
+  l'affiche, avec le titre, le texte et l'icône du vrai planificateur ;
+- télé du hall : capture du site de l'**Ecran Vagabond**.
+
+Les captures sont dans `public/quartier/ecrans/`. Les scripts qui les
+produisent (connexions, garde-fous, données fictives injectées dans le
+navigateur) restent hors de ce dépôt public, sur valdragon2
+(`~/quartier-captures/`).
 
 ## Reste à faire
 
-- Remplacer les volumes procéduraux par des modèles (glTF) ou des textures
-  générées, bâtiment par bâtiment.
+- Étendre le photoréalisme aux autres bâtiments visités (sport-santé, salle
+  des fêtes, maison des associations), puis aux immeubles courants (module de
+  fenêtre glTF, textures PBR partagées).
+- Personnages : les silhouettes en capsules détonnent à côté du modèle.
+- Poids : la boulangerie pèse 3,7 Mo, l'objectif était 1 Mo par bâtiment
+  (géométrie encore lourde : UV métriques non quantifiables, pains nombreux).
 - Mesurer la fluidité sur un téléphone d'entrée de gamme.
 - Mouvement réduit : la ville cesse de s'animer et les scènes montrent leur
   état final, mais la caméra suit toujours le défilement ; prévoir une version

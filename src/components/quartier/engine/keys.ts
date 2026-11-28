@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Batch, boxUV, gableRoof, place } from './build';
 import { KEYS, type Footprint, type KeyName } from './layout';
-import { coucouPhone, miniPhone, ordelyTablet, projection, smsPhone, type Screen } from './screens';
+import { coucouPhone, darkScreen, ordelyTablet, projection, smsPhone, type Screen } from './screens';
 import { plateTexture, stripeTexture, type Rnd, type Surface, type Textures } from './textures';
 
 /**
@@ -39,6 +39,8 @@ export interface Keys {
   buildings: Record<KeyName, KeyBuilding>;
   focus: { tablet: Focus; passer: Focus; tv: Focus; film: Focus; phone: Focus };
   update(s: number, time: number, dt: number, timers: Timers): void;
+  /** Remplace l'enveloppe procédurale d'un bâtiment par un modèle (glTF), en gardant ce qui vit. */
+  adopt: Partial<Record<KeyName, (root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) => void>>;
 }
 
 const ID = new THREE.Matrix4();
@@ -67,8 +69,8 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
 
   // ---------------------------------------------------------------- matériaux partagés
   const woodDark = new THREE.MeshStandardMaterial({ color: '#7a5236', map: tex.wood.map, roughness: 0.7 });
-  const clearGlass = new THREE.MeshStandardMaterial({ color: '#b9d0de', transparent: true, opacity: 0.16, roughness: 0.03, metalness: 0.5, depthWrite: false });
-  const winGlass = plain('#41525f', { roughness: 0.06, metalness: 0.6, envMapIntensity: 2.4 });
+  const clearGlass = new THREE.MeshStandardMaterial({ color: '#b9d0de', transparent: true, opacity: 0.12, roughness: 0.1, metalness: 0.1, envMapIntensity: 0.5, depthWrite: false });
+  const winGlass = plain('#41525f', { roughness: 0.12, metalness: 0.3, envMapIntensity: 0.7 });
   const frame = plain('#f3f1ea', { roughness: 0.5 });
   const dark = solid('#16181b', { roughness: 0.35, metalness: 0.4 });
   const skinTones = ['#e8c6a6', '#c99a74', '#8d5f40', '#f0d2b8', '#a57250'].map((c) => solid(c, { roughness: 0.7 }));
@@ -148,8 +150,8 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
   const world = (g: THREE.Object3D, x: number, y: number, z: number) => g.localToWorld(new THREE.Vector3(x, y, z));
 
   const screens = {
-    ordely: ordelyTablet(), coucou: coucouPhone(), coucouMini: miniPhone('coucou'),
-    sms: smsPhone(), smsMini: miniPhone('sms'), film: projection(),
+    ordely: ordelyTablet(), coucou: coucouPhone('Léa'), coucouMini: coucouPhone('Martine'),
+    sms: smsPhone(), smsMini: darkScreen(), film: projection(),
   };
 
   // ================================================================ boulangerie
@@ -199,13 +201,27 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     baker.g.position.set(-1.3, 0.08, -1.05); group.add(baker.g);
     mesh(baker.g, new THREE.CylinderGeometry(0.15, 0.13, 0.22, 16), cloth('#f4efe6'), 0, 1.8, 0);
     // la tablette Ordely, sur son support au bout du comptoir, tournée vers la porte
-    b.box(ID, dark, 0.08, 0.1, 0.08, 0.4, 1.1, 0.08, false);
+    const stand = mesh(group, boxUV(0.08, 0.1, 0.08), dark, 0.4, 1.1, 0.08, false);
     const tablet = device(group, 0.27, 0.185, 0.012, screens.ordely, 0.01);
     tablet.g.position.set(0.4, 1.2, 0.12); tablet.g.rotation.set(-0.35, 0.48, 0, 'YXZ');
     finish(group, b);
+    // ce qui reste vivant quand le modèle Blender remplace l'enveloppe
+    const keep = new Set<THREE.Object3D>([tablet.g, stand, baker.g, chimney]);
+    const procedural = group.children.filter((o) => !keep.has(o));
     return {
       kb: { group, chimney, x: K.x, z: K.z, light: world(group, 0, 3.0, 0.6), tag: world(group, 0, H + 3.4, 0) },
       tablet: focusOf(tablet.screen, 0.165), baker,
+      adopt(root: THREE.Object3D, onMaterial: (m: THREE.Material) => void) {
+        procedural.forEach((o) => { o.visible = false; });
+        root.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          m.castShadow = true; m.receiveShadow = true;
+          (Array.isArray(m.material) ? m.material : [m.material]).forEach(onMaterial);
+        });
+        group.add(root);
+        root.updateMatrixWorld(true);
+      },
     };
   })();
 
@@ -418,6 +434,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
   const passerStop = sport.passer.g.position.z;
   return {
     buildings: { bakery: bakery.kb, sport: sport.kb, cinema: cinema.kb, asso: asso.kb },
+    adopt: { bakery: bakery.adopt },
     focus: { tablet: bakery.tablet, passer: sport.passerFocus, tv: cinema.tv, film: cinema.film, phone: asso.phone },
     update(s, time, dt, T) {
       bakery.baker.g.rotation.y = Math.sin(time * 0.7) * 0.6;
@@ -453,7 +470,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
       if (s > 1.7 && s < 3.0) screens.ordely.draw(T.order, time);
       if (s > 2.9 && s < 4.0) { screens.coucou.draw(T.coucou, time); screens.coucouMini.draw(T.gym, time); }
       if (s > 3.9 && s < 5.0) screens.film.draw(T.film, time);
-      if (s > 4.9 && s < 6.0) { screens.sms.draw(T.sms, time); screens.smsMini.draw(T.sms > 0.7 ? 1 : 0, time); }
+      if (s > 4.9 && s < 6.0) screens.sms.draw(T.sms, time);
     },
   };
 }

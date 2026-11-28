@@ -61,8 +61,8 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
   const nCars = vehicles.length + parked.length;
   const paints = ['#9a1f1f', '#f2f2f0', '#1e2a38', '#6f7a80', '#d9d6cf', '#2f4a3a', '#14306a', '#c6a64a', '#202022'].map((c) => new THREE.Color(c));
   const W = 1.78, H = 0.72, L = 4.1;
-  const paint = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.35, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.08 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: '#1a2228', roughness: 0.05, metalness: 0.2, clearcoat: 1, envMapIntensity: 1.6 });
+  const paint = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.4, metalness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.15, envMapIntensity: 0.8 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#1a2228', roughness: 0.1, metalness: 0.1, clearcoat: 0.6, envMapIntensity: 0.7 });
   const tyre = new THREE.MeshStandardMaterial({ color: '#141416', roughness: 0.9 });
   const rim = new THREE.MeshStandardMaterial({ color: '#b8bcc2', roughness: 0.3, metalness: 0.9 });
   const headM = new THREE.MeshStandardMaterial({ color: '#fff6dc', emissive: '#fff2c0', emissiveIntensity: 0.8 });

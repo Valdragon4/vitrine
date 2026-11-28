@@ -1,9 +1,17 @@
 import * as THREE from 'three';
 
 /**
- * Écrans des appareils qu'on approche : tablette Ordely, téléphones, film
- * projeté. Chacun est un canevas redessiné seulement quand son chapitre est
- * proche (voir `index.ts`), au plus 24 fois par seconde.
+ * Écrans des appareils qu'on approche. Ce sont les VRAIS logiciels, jamais
+ * des interfaces réinventées :
+ *   - tablette de la boulangerie : captures de la page Commandes d'Ordely ;
+ *   - téléphone de l'association : captures d'Akhilleus SMS (écrire, suivi) ;
+ *   - téléphones du Coucou : la notification que pousse le planificateur
+ *     d'Akoucou (titre, texte, icône du code), dans l'habillage d'Android.
+ * Les captures (public/quartier/ecrans/) sont faites sur les vraies
+ * applications avec des données fictives : voir tools/quartier/ecrans/.
+ *
+ * Chaque écran est un canevas redessiné seulement quand son chapitre est
+ * proche (voir `keys.ts`), au plus 24 fois par seconde.
  *
  * `t` est le temps écoulé depuis le déclenchement de la scène (0 tant qu'on
  * n'y est pas) : en remontant la page, l'écran revient à son état d'avant.
@@ -56,145 +64,91 @@ function wrap(g: CanvasRenderingContext2D, s: string, x: number, y: number, maxW
   return y + lh;
 }
 
+/** Charge des images ; `ready` passe à vrai quand toutes sont là (l'écran se redessine alors). */
+function images(urls: string[]) {
+  const st = { list: [] as HTMLImageElement[], ready: false };
+  let n = 0;
+  st.list = urls.map((u) => {
+    const im = new Image();
+    im.decoding = 'async';
+    im.onload = () => { n++; if (n === urls.length) st.ready = true; };
+    im.src = u;
+    return im;
+  });
+  return st;
+}
+/** Enchaîne des captures : `stage(t)` dit laquelle montrer (fractionnaire = fondu vers la suivante). */
+function captures(w: number, h: number, urls: string[], stage: (t: number) => number): Screen {
+  const im = images(urls);
+  let drawnReady = false;
+  const screen = makeScreen(w, h, (g, t) => {
+    g.fillStyle = '#0b0c0e'; g.fillRect(0, 0, w, h);
+    if (!im.ready) return;
+    drawnReady = true;
+    const k = Math.max(0, Math.min(urls.length - 1, stage(t)));
+    const i = Math.floor(k), f = k - i;
+    g.globalAlpha = 1; g.drawImage(im.list[i], 0, 0, w, h);
+    if (f > 0 && i + 1 < urls.length) { g.globalAlpha = f; g.drawImage(im.list[i + 1], 0, 0, w, h); g.globalAlpha = 1; }
+  });
+  // premier dessin dès que les images arrivent, même si la scène n'a pas commencé
+  const poll = setInterval(() => { if (im.ready && !drawnReady) { screen.draw(0, 0); clearInterval(poll); } }, 200);
+  return screen;
+}
+
 // ---------------------------------------------------------------- Ordely, tablette de la boulangerie
-/** Liste des commandes de l'heure ; une commande arrivée par SMS s'y glisse en tête. */
+/** Page Commandes d'Ordely : la commande de Lucie, arrivée par SMS, prend sa place dans la liste. */
 export function ordelyTablet(): Screen {
-  const W = 1024, H = 680;
-  const ink = '#1f1a17', ink2 = '#4a423c', ink3 = '#7a6f66', rule = '#d8d1c8', orange = '#c2410c', chalk = '#f3efe6';
-  const rows = [
-    { who: 'Mme Garnier', what: '1 tradition, 2 croissants', at: '12:00' },
-    { who: 'Karim B.', what: '1 campagne tranchée', at: '12:10' },
-    { who: 'M. Rolland', what: '2 baguettes, 1 flan', at: '12:20' },
-  ];
-  const fresh = { who: 'Lucie M.', what: '2 traditions, 4 pains au chocolat', at: '12:15', sms: '« Bonjour, 2 tradis et 4 pains au choc pour 12h15 svp »' };
-  return makeScreen(W, H, (g, t) => {
-    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
-    // barre
-    g.fillStyle = chalk; g.fillRect(0, 0, W, 92);
-    text(g, 'Ordely', 40, 60, 40, orange, 800);
-    text(g, 'Commandes · retrait de 12 h', 214, 58, 28, ink2, 600);
-    const n = t > 0.6 ? 4 : 3;
-    rr(g, W - 210, 26, 170, 44, 22, ink);
-    text(g, `${n} à préparer`, W - 125, 56, 24, '#ffffff', 700, 'center');
-    // la nouvelle commande descend, les autres glissent dessous
-    const k = ease((t - 0.6) / 0.7);
-    const rowH = 128, top = 120;
-    rows.forEach((r, i) => {
-      const y = top + (i + k) * rowH;
-      if (y > H) return;
-      g.fillStyle = rule; g.fillRect(40, y + rowH - 8, W - 80, 2);
-      text(g, r.at, 40, y + 52, 34, ink, 800);
-      text(g, r.who, 170, y + 46, 30, ink, 700);
-      text(g, r.what, 170, y + 88, 26, ink3, 400);
-      rr(g, W - 230, y + 26, 190, 50, 25, '#ffffff', rule);
-      text(g, 'Préparer', W - 135, y + 60, 24, ink2, 600, 'center');
-    });
-    if (t > 0.6) {
-      const y = top + (k - 1) * rowH;
-      g.save(); g.globalAlpha = k;
-      rr(g, 24, y + 4, W - 48, rowH - 14, 18, '#fff4ec', orange);
-      text(g, fresh.at, 40, y + 52, 34, orange, 800);
-      text(g, fresh.who, 170, y + 46, 30, ink, 700);
-      text(g, fresh.what, 170, y + 88, 26, ink2, 400);
-      rr(g, W - 230, y + 26, 190, 50, 25, orange);
-      text(g, 'Nouvelle', W - 135, y + 60, 24, '#ffffff', 700, 'center');
-      g.restore();
-    }
-    // le SMS qui vient d'arriver, en bandeau
-    const b = ease(t / 0.45) * (1 - ease((t - 3.2) / 0.5));
-    if (b > 0.01) {
-      const y = H - 150 * b;
-      rr(g, 40, y, W - 80, 118, 18, ink);
-      text(g, 'SMS reçu · 06 •• •• •• 42', 70, y + 42, 22, '#cfd6cf', 600);
-      text(g, fresh.sms, 70, y + 86, 25, '#ffffff', 500);
-    }
-  });
+  return captures(1024, 712, ['/quartier/ecrans/ordely-avant.jpg', '/quartier/ecrans/ordely-apres.jpg'], (t) => ease((t - 0.6) / 0.35));
 }
 
-// ---------------------------------------------------------------- Le Coucou, notification sur l'écran verrouillé
-export function coucouPhone(): Screen {
+// ---------------------------------------------------------------- Akoucou, la notification sur l'écran verrouillé
+/**
+ * Notification Web Push d'Akoucou telle qu'Android l'affiche (application
+ * installée) : titre et texte du planificateur (`lib/engine.ts` : une
+ * salutation, puis « Prénom, titre de l'exercice »), icône de l'application.
+ */
+export function coucouPhone(first = 'Léa'): Screen {
   const W = 360, H = 740;
-  return makeScreen(W, H, (g, t, time) => {
+  const icon = images(['/quartier/ecrans/acoukou-192.png']);
+  const title = 'Coucou ! 30 secondes rien que pour toi';
+  const body = `${first}, Genoux en l'air, sur place`;
+  return makeScreen(W, H, (g, t) => {
     const on = t > 0.05;
-    // écran éteint, puis allumé par la notification
-    const grad = g.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, on ? '#24414a' : '#05070a'); grad.addColorStop(1, on ? '#0e1a1f' : '#020304');
-    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
     if (!on) return;
-    text(g, '17:42', W / 2, 92, 54, '#f1f5f4', 300, 'center');
-    text(g, 'jeudi 28 novembre', W / 2, 124, 18, '#c9d6d3', 500, 'center');
-    // la notification occupe le cœur de l'écran : c'est elle qu'on vient lire
-    const k = ease((t - 0.15) / 0.4);
-    const y = 160 + (1 - k) * -50;
+    // écran verrouillé d'Android : fond sombre, horloge, date
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#1b2a33'); bg.addColorStop(1, '#0b1015');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    text(g, '17:42', W / 2, 128, 76, '#e8eef0', 400, 'center');
+    text(g, 'ven. 28 nov.', W / 2, 166, 18, '#c5d0d4', 500, 'center');
+    const k = ease((t - 0.1) / 0.35);
+    const y = 220 + (1 - k) * 30;
     g.save(); g.globalAlpha = k;
-    rr(g, 12, y, W - 24, 400, 30, 'rgba(244,249,247,0.97)');
-    rr(g, 30, y + 24, 56, 56, 14, '#2f5d50');
-    text(g, 'C', 58, y + 64, 32, '#ffffff', 800, 'center');
-    text(g, 'Le Coucou', 100, y + 50, 26, '#1d2b28', 800);
-    text(g, 'maintenant', 100, y + 76, 18, '#5d6d69', 500);
-    text(g, 'Coucou !', 30, y + 140, 40, '#1d2b28', 800);
-    wrap(g, '30 secondes pour vous : montées de genoux sur place, à votre rythme.', 30, y + 186, W - 60, 34, 26, '#22322e', 500);
-    rr(g, 30, y + 318, W - 60, 58, 29, '#2f5d50');
-    text(g, 'Lancer l’exercice', W / 2, y + 356, 24, '#ffffff', 700, 'center');
+    rr(g, 14, y, W - 28, 154, 24, 'rgba(242,245,247,0.96)');
+    // ligne d'en-tête : petite icône, nom de l'application, heure
+    if (icon.ready) g.drawImage(icon.list[0], 30, y + 18, 22, 22);
+    text(g, 'Akoucou', 60, y + 35, 15, '#3c4448', 500);
+    text(g, '· maintenant', 126, y + 35, 15, '#6b7478', 400);
+    // titre, texte, et la grande icône à droite, comme le fait Android
+    wrap(g, title, 30, y + 74, W - 130, 24, 19, '#15191b', 600);
+    wrap(g, body, 30, y + 126, W - 130, 22, 17, '#3c4448', 400);
+    if (icon.ready) { g.save(); g.beginPath(); g.arc(W - 62, y + 92, 30, 0, Math.PI * 2); g.clip(); g.drawImage(icon.list[0], W - 92, y + 62, 60, 60); g.restore(); }
     g.restore();
-    // pulsation discrète du bas d'écran
-    const p = 0.5 + 0.5 * Math.sin(time * 3);
-    rr(g, W / 2 - 60, H - 26, 120, 7, 4, `rgba(255,255,255,${0.35 + p * 0.25})`);
+    rr(g, W / 2 - 56, H - 22, 112, 5, 3, 'rgba(255,255,255,0.5)');
   });
 }
 
-// ---------------------------------------------------------------- Messagerie SMS, téléphone émetteur de l'association
+// ---------------------------------------------------------------- Akhilleus SMS, le téléphone de l'association
+/** Écrire le rappel au groupe, puis le suivi de l'envoi : en cours, puis terminé. */
 export function smsPhone(): Screen {
-  const W = 360, H = 740;
-  const msg = 'Rappel : assemblée générale jeudi à 18 h 30, salle du 1er étage. Répondez OUI pour confirmer votre venue.';
-  return makeScreen(W, H, (g, t) => {
-    g.fillStyle = '#f6f7f9'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, 96);
-    g.fillStyle = '#e3e6ea'; g.fillRect(0, 95, W, 1);
-    rr(g, 18, 30, 42, 42, 21, '#3e5a6e');
-    text(g, 'AG', 39, 58, 17, '#ffffff', 700, 'center');
-    text(g, 'Adhérents · groupe AG', 72, 50, 19, '#1b1f24', 700);
-    const sent = Math.min(42, Math.floor(clamp((t - 0.7) / 3.2) * 42));
-    text(g, t > 0.7 ? `Envoi ${sent} / 42` : '42 destinataires', 72, 76, 16, '#5b6470', 500);
-    // message sortant
-    const k = ease((t - 0.25) / 0.5);
-    if (k > 0) {
-      g.save(); g.globalAlpha = k;
-      g.font = `400 19px ${SANS}`;
-      const bw = W - 84, x = W - 18 - bw, y = 150 + (1 - k) * 40;
-      rr(g, x, y, bw, 150, 20, '#1f6feb');
-      wrap(g, msg, x + 16, y + 34, bw - 32, 25, 19, '#ffffff');
-      text(g, t > 0.7 ? (sent >= 42 ? 'Envoyé à 42 personnes ✓✓' : 'Envoi en cours…') : 'Programmé', W - 22, y + 176, 15, '#5b6470', 500, 'right');
-      g.restore();
-    }
-    // les réponses reviennent au même endroit
-    const replies = [{ at: 2.6, who: 'Monique', s: 'OUI, je serai là !' }, { at: 3.4, who: 'Jean-Pierre', s: 'Oui ! Je peux amener des chaises.' }];
-    replies.forEach((r, i) => {
-      const a = ease((t - r.at) / 0.4);
-      if (a <= 0) return;
-      const y = 380 + i * 104 + (1 - a) * 30;
-      g.save(); g.globalAlpha = a;
-      text(g, r.who, 22, y - 6, 14, '#5b6470', 600);
-      rr(g, 18, y, W - 110, 64, 20, '#ffffff', '#e3e6ea');
-      wrap(g, r.s, 34, y + 39, W - 140, 24, 18, '#1b1f24');
-      g.restore();
-    });
-    // barre de saisie
-    rr(g, 14, H - 70, W - 28, 52, 26, '#ffffff', '#e3e6ea');
-    text(g, 'Message…', 36, H - 37, 17, '#9aa1aa', 400);
-  });
+  return captures(540, 1168, ['/quartier/ecrans/akh-ecrire.jpg', '/quartier/ecrans/akh-suivi-encours.jpg', '/quartier/ecrans/akh-suivi-termine.jpg'],
+    (t) => ease((t - 0.7) / 0.3) + ease((t - 3.6) / 0.4));
 }
 
-// ---------------------------------------------------------------- petits téléphones (adhérents, téléphones du pupitre)
-/** Écran simple : éteint, ou une notification compacte. `kind` change le libellé. */
-export function miniPhone(kind: 'coucou' | 'sms'): Screen {
-  const W = 120, H = 240;
-  return makeScreen(W, H, (g, t) => {
-    g.fillStyle = t > 0 ? (kind === 'coucou' ? '#1d3a35' : '#eef1f4') : '#040506'; g.fillRect(0, 0, W, H);
-    if (t <= 0) return;
-    rr(g, 8, 70, W - 16, 64, 12, kind === 'coucou' ? '#e9f3ef' : '#1f6feb');
-    text(g, kind === 'coucou' ? 'Coucou !' : 'Envoi…', W / 2, 110, 18, kind === 'coucou' ? '#1d2b28' : '#ffffff', 700, 'center');
-  });
+/** Écran éteint (téléphones du pupitre : on ne montre pas d'interface qu'on n'a pas). */
+export function darkScreen(): Screen {
+  return makeScreen(8, 16, (g) => { g.fillStyle = '#050607'; g.fillRect(0, 0, 8, 16); });
 }
 
 // ---------------------------------------------------------------- film projeté dans la salle des fêtes
