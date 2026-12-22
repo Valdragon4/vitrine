@@ -4,29 +4,43 @@ Route : `/quartier` (non indexée, hors sitemap). Code : `src/components/quartie
 
 ## L'idée
 
-Une ville miniature en 3D, fixe derrière le texte. Le défilement promène la
-caméra de rue en rue, et elle entre dans chaque bâtiment par sa porte pour
-s'approcher de l'écran où le logiciel travaille :
+On suit **Lucie**, une habitante inventée, qui rentre chez elle à pied. Elle
+croise quatre logiciels sans savoir qui les a faits : « Lucie ne me connaît
+pas. » Une ville en 3D, fixe derrière le texte ; le défilement fait marcher
+Lucie, et la caméra la suit jusque dans les bâtiments.
 
-| Chapitre | Lieu | Ce qu'on voit de près |
-|---|---|---|
-| Rue du Four | boulangerie (Ordely) | la tablette du comptoir : une commande arrivée par SMS s'ajoute à la liste |
-| Avenue des Sports | maison sport-santé (Le Coucou) | le téléphone d'un passant reçoit son coucou, puis les adhérents sur leurs tapis lancent l'exercice |
-| Rue des Associations | salle des fêtes (Ecran Vagabond) | la télé du hall montre le vrai site, puis la séance dans la salle obscure |
-| Rue des Associations | maison des associations (Messagerie SMS) | le téléphone de l'association envoie le rappel à 42 adhérents, les réponses reviennent |
-| Sous la place du Marché | salle des machines | « Chez moi, ou chez vous » : hébergé par moi, ou sur le serveur du client, à son nom |
-| Au bout de l'avenue | le chantier | « votre projet » |
+| Chapitre | Lieu | Ce que vit Lucie | Lumière |
+|---|---|---|---|
+| 0, 1 | au-dessus du quartier | elle rentre à pied | fin d'après-midi |
+| 2 | rue du Four, boulangerie | elle commande par SMS ; sa commande est sur la tablette (Ordely) | soleil rasant |
+| 3 | avenue des Sports | son téléphone reçoit un coucou, d'autres font l'exercice (Le Coucou) | soleil bas |
+| 4 | salle des fêtes | elle a trouvé sa séance (Ecran Vagabond) ; « Chut, ça commence » | crépuscule |
+| 5 | maison des associations | une bénévole prévient tout le club (Messagerie SMS) | nuit |
+| 6 | sous la place du Marché | « Et là-dessous, il y a moi » ; puis Lucie est rentrée | nuit |
+| 7 | le chantier | « Il reste une place dans le quartier. Et si c'était la vôtre ? » | ville allumée |
 
-Deux lectures du même endroit : « Le quartier » (ce que vit le client) et
-« Rayons X » (murs et sol transparents, câbles, textes techniques).
+Ce n'est pas une journée heure par heure : aucune heure n'est affichée dans le
+récit, seule la lumière avance. « Rayons X » montre ce que Lucie ne voit pas.
+
+### Règles d'écriture
+
+- Une phrase courte par temps (`BEATS` dans `story.ts`), qui dit ce qu'on
+  regarde. Entre deux temps, l'image reste seule.
+- Chaque logiciel porte son état réel : en service, en déploiement, en
+  préparation. Lucie est inventée, et la dernière page le dit.
+- Le texte est posé sur l'image, sans encadré ; un voile n'assombrit que son
+  côté. Le lieu s'affiche sur une plaque émaillée, avec un plan où l'on voit
+  Lucie ; le plan s'efface pendant les gros plans.
 
 ## Organisation
 
 | Fichier | Rôle |
 |---|---|
-| `story.ts` | Texte des chapitres, en version client et technique ; étiquettes des bâtiments |
+| `story.ts` | Récit en temps, versions Lucie et rayons X ; hauteur des chapitres ; étiquettes et plan |
 | `Quartier.tsx` | Composant React : texte, barre, étiquettes, hauteur de chaque chapitre ; charge le moteur à la demande |
 | `engine/index.ts` | Rendu, ciel, lumière, post-traitement, boucle, défilement amorti, qualité adaptative |
+| `engine/light.ts` | Lumière du parcours : soleil, ciel, brume, étoiles, éclairage public, par position de lecture |
+| `engine/lucie.ts` | Chemin de Lucie, par position de lecture |
 | `engine/layout.ts` | Emplacement des quatre bâtiments visités (lu par la ville et par le trajet) |
 | `engine/keys.ts` | Les bâtiments visités : silhouettes, portes, intérieurs, personnages, écrans |
 | `engine/screens.ts` | Écrans animés dessinés sur canevas (tablette Ordely, notification, SMS, film) |
@@ -82,7 +96,14 @@ les virages.
 
 ## Rendu
 
-- Ciel photographié : HDRI Poly Haven « Autumn Field (Pure Sky) » (CC0), soleil
+- **Le soir tombe** (`light.ts`). La bascule du soleil à la lune se fait dans la
+  salle obscure (s = 4,56) : on ne la voit jamais. Une seule lumière
+  directionnelle sert aux deux, et les deux lampes de la salle des machines
+  servent de lampadaires ailleurs : le nombre de lumières ne change pas, aucun
+  shader n'est recompilé. Flaques et halos des lampadaires sont des panneaux
+  additifs.
+- Ciel visible : un dôme peint par-dessus la photo (couchant, étoiles). La photo
+  reste la source d'ambiance et de reflets : HDRI Poly Haven « Autumn Field (Pure Sky) » (CC0), soleil
   écrêté par `tools/quartier/ciel.py`. Il sert de fond visible, de lumière
   d'ambiance et de reflets ; il est tourné pour que son soleil coïncide avec la
   lumière directionnelle (29° au-dessus de l'horizon), qui porte les ombres.

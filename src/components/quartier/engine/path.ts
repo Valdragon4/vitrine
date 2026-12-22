@@ -23,7 +23,7 @@ export interface Key { at: number; p: THREE.Vector3; l: THREE.Vector3; hold?: nu
 export const CH = { open: 0, overview: 1, bakery: 2, sport: 3, cinema: 4, asso: 5, hosting: 6, plot: 7 } as const;
 
 /** Déclencheurs des scènes : quand le défilement passe ce point, le chronomètre de la scène démarre. */
-export const TRIGGERS: Record<keyof Timers, number> = { order: 2.3, coucou: 3.3, gym: 3.5, tv: 4.33, film: 4.56, sms: 5.24 };
+export const TRIGGERS: Record<keyof Timers, number> = { order: 2.3, coucou: 3.22, gym: 3.5, tv: 4.33, film: 4.56, sms: 5.24 };
 
 /** Bandes de défilement où l'on est dans une pièce (lumière intérieure) ; `DARK` = salle obscure. */
 export const INSIDE = {
@@ -55,7 +55,8 @@ export function makePath(keys: Keys): Key[] {
   const F = keys.focus;
   return [
     // ouverture et vue d'ensemble
-    { at: 0, p: V(128, 74, 146), l: V(-26, 0, 4), hold: 0.25 },
+    // ouverture : bas sur les toits, face au soleil, la ville à contre-jour jusqu'aux collines
+    { at: 0, p: V(-104, 27, 34), l: V(20, 9, -4), hold: 0.3, fov: 36 },
     // vue d'ensemble : le quartier se décale à côté du texte (focus), les épingles s'y lisent
     { at: 1.0, p: V(-80, 52, 76), l: V(0, 0, -4), hold: 0.4, focus: 0.8 },
     // rue du Four : on descend au ras du trottoir, on entre dans la boulangerie
@@ -102,8 +103,12 @@ export function makePath(keys: Keys): Key[] {
     // sous la place, puis le chantier
     { at: 5.94, p: V(-6, 4, -20), l: V(-12, -3, -25) },
     { at: 6.1, p: V(-3, -4.3, -15.5), l: V(-12, -6.2, -27.5), hold: 0.38 },
-    { at: 6.78, p: V(8, 36, -32), l: V(28, 0, -8) },
-    { at: 7.0, p: V(62, 24, 14), l: V(28, 7, -8), hold: 1, focus: 0.7 },
+    // on remonte au-dessus de la place : la ville allumée, le ciel ; puis on la longe jusqu'au chantier
+    { at: 6.72, p: V(-2, 17, -52), l: V(-6, 9, 6), hold: 0.1, fov: 46, focus: 0.35 },
+    { at: 6.93, p: V(40, 24, -36), l: V(22, 5, -4) },
+    { at: 7.0, p: V(56, 19, 12), l: V(28, 5, -8), hold: 0.18, focus: 0.7 },
+    // on recule : tout le quartier allumé, la parcelle vide au premier plan
+    { at: 7.56, p: V(92, 38, 44), l: V(2, 15, -8), hold: 1, focus: 0.75, fov: 42 },
   ];
 }
 

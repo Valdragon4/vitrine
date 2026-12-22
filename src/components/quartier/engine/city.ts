@@ -46,7 +46,8 @@ export interface City {
   anim: {
     jet: THREE.Mesh; ripple: THREE.Mesh; jib: THREE.Object3D; load: THREE.Object3D;
   };
-  windowsLit: THREE.MeshStandardMaterial;
+  /** Lumières de la ville (fenêtres, vitrines, immeubles lointains) : 0 en plein jour, 1 la nuit. */
+  night(k: number): void;
 }
 
 type Mat = THREE.MeshStandardMaterial;
@@ -106,13 +107,17 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   const fabric = ['#9c4a32', '#2f5d50', '#13306f', '#7a5a2a', '#6b4a6b', '#b23a3a'].map((c) => plain(c, { roughness: 0.95, side: THREE.DoubleSide }));
 
   // Fenêtres : instanciées (des milliers), un maillage par pièce.
-  const winGlass: THREE.Matrix4[] = [], winLit: THREE.Matrix4[] = [], winBar: THREE.Matrix4[] = [], winSill: THREE.Matrix4[] = [];
+  const winEve: THREE.Matrix4[] = [], winLate: THREE.Matrix4[] = [], winGlass: THREE.Matrix4[] = [], winLit: THREE.Matrix4[] = [], winBar: THREE.Matrix4[] = [], winSill: THREE.Matrix4[] = [];
   // encadrements de pierre (linteau et jambages) des façades enduites, instanciés eux aussi
   const winSurround: THREE.Matrix4[] = [];
   const shutters: THREE.Matrix4[][] = shutterMats.map(() => []);
   const glassMat = plain('#41525f', { roughness: 0.12, metalness: 0.3, envMapIntensity: 0.7 });
   const litMat = new THREE.MeshStandardMaterial({ color: '#f5dfae', emissive: '#f2c98a', emissiveIntensity: 0.35, roughness: 0.2, transparent: true });
   fade.push(litMat);
+  // fenêtres du soir : du verre comme les autres le jour, elles s'allument au crépuscule
+  const eveMat = plain('#41525f', { roughness: 0.12, metalness: 0.3, envMapIntensity: 0.7, emissive: '#ffb869', emissiveIntensity: 0 });
+  const lateMat = plain('#41525f', { roughness: 0.12, metalness: 0.3, envMapIntensity: 0.7, emissive: '#ffd9ac', emissiveIntensity: 0 });
+  M.glassShop.emissive.set('#ffad5c'); M.glassShop.emissiveIntensity = 0;
   const frameMat = plain('#f3f1ea', { roughness: 0.5 });
 
   // ---------------------------------------------------------------- terrain
@@ -243,7 +248,8 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
           const z = side * front;
           const ry = side > 0 ? 0 : Math.PI;
           const loc = (lx: number, ly: number, lz: number, sx: number, sy: number, sz: number) => rel(side > 0 ? lx : -lx, ly, z + side * lz, ry, sx, sy, sz);
-          (rnd() < 0.1 ? winLit : winGlass).push(loc(x, y, 0.02, 0.82, 1.5, 0.02));
+          const lit = rnd();
+          (lit < 0.1 ? winLit : lit < 0.24 ? winEve : lit < 0.36 ? winLate : winGlass).push(loc(x, y, 0.02, 0.82, 1.5, 0.02));
           winBar.push(loc(x, y + 0.78, 0.07, 1.0, 0.09, 0.12), loc(x, y - 0.78, 0.07, 1.0, 0.09, 0.12), loc(x - 0.46, y, 0.07, 0.09, 1.6, 0.12), loc(x + 0.46, y, 0.07, 0.09, 1.6, 0.12), loc(x, y, 0.05, 0.05, 1.5, 0.05), loc(x, y + 0.2, 0.05, 0.82, 0.05, 0.05));
           winSill.push(loc(x, y - 0.86, 0.12, 1.1, 0.08, 0.24));
           if (rendered) winSurround.push(loc(x, y + 0.88, 0.04, 1.2, 0.16, 0.08), loc(x - 0.56, y, 0.04, 0.14, 1.72, 0.08), loc(x + 0.56, y, 0.04, 0.14, 1.72, 0.08));
@@ -461,8 +467,10 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
 
   // plaques de rue émaillées, aux virages
   const plate = (text: string, w: number, x: number, y: number, z: number, ry: number, bg?: string) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshBasicMaterial({ map: plateTexture(text, bg), transparent: true, side: THREE.DoubleSide, toneMapped: false }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshBasicMaterial({ map: plateTexture(text, bg), transparent: true, side: THREE.FrontSide, toneMapped: false }));
     m.position.set(x, y, z); m.rotation.y = ry; scene.add(m);
+    // l'autre face se lit aussi à l'endroit
+    const back = m.clone(); back.rotation.y = ry + Math.PI; scene.add(back);
     batch.add(new THREE.CylinderGeometry(0.05, 0.05, y, 8), poleM, place(x, y / 2, z - Math.sign(z) * 0.08));
   };
   plate('Rue du Four', 2.8, -20.6, 3.3, 20.7, -Math.PI / 2 + 0.25);
@@ -514,7 +522,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   });
 
   // ---------------------------------------------------------------- au-delà : la ville et la campagne
-  buildFar(scene, tex, rnd, quality);
+  const farNight = buildFar(scene, tex, rnd, quality);
 
   // ---------------------------------------------------------------- fusion
   batch.flush(scene);
@@ -531,6 +539,8 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   };
   instanced(winGlass, glassMat);
   instanced(winLit, litMat);
+  instanced(winEve, eveMat);
+  instanced(winLate, lateMat);
   instanced(winBar, frameMat, quality === 'high');
   instanced(winSill, M.stone);
   instanced(winSurround, M.stone, quality === 'high');
@@ -550,7 +560,14 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
     racks,
     roomLights,
     anim: { jet, ripple, jib, load },
-    windowsLit: litMat,
+    night(k) {
+      litMat.emissiveIntensity = 0.35 + k * 0.85;
+      // les fenêtres du soir s'allument après les premières
+      eveMat.emissiveIntensity = Math.max(0, (k - 0.35) / 0.65) * 0.8;
+      lateMat.emissiveIntensity = Math.max(0, (k - 0.75) / 0.25) * 0.4;
+      M.glassShop.emissiveIntensity = k * 0.5;
+      farNight(k);
+    },
   };
 }
 
@@ -559,7 +576,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
  * collines. Pas de détail : la brume s'en charge. Elle donne la profondeur
  * qui manquait au quartier posé dans le vide.
  */
-function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 'high' | 'low') {
+function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 'high' | 'low'): (k: number) => void {
   const inner = { x: DISTRICT.w / 2 + 6, z: DISTRICT.d / 2 + 6 };
   const R = quality === 'high' ? 260 : 170;
   const bodies: THREE.Matrix4[] = [], roofs: THREE.Matrix4[] = [], colors: THREE.Color[] = [];
@@ -626,12 +643,25 @@ function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 'high' |
   }
   const facadeTex = new THREE.CanvasTexture(facade);
   facadeTex.colorSpace = THREE.SRGBColorSpace; facadeTex.anisotropy = 4;
-  const bodyMat = new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.9 });
+  // La nuit, trois répartitions de fenêtres allumées : une seule, répétée sur chaque immeuble, se voyait d'en haut.
   const bodyGeo = new THREE.BoxGeometry(1, 1, 1);
-  const bodiesMesh = new THREE.InstancedMesh(bodyGeo, bodyMat, bodies.length);
-  bodies.forEach((m, i) => { bodiesMesh.setMatrixAt(i, m); bodiesMesh.setColorAt(i, colors[i]); });
-  bodiesMesh.castShadow = true; bodiesMesh.receiveShadow = true;
-  scene.add(bodiesMesh);
+  const LIT = [[1, 6, 7, 10], [0, 3, 9], [2, 4, 5, 11]];
+  const bodyMats = LIT.map((on, v) => {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d');
+    if (g) {
+      g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256);
+      on.forEach((n, i) => { g.fillStyle = i % 2 ? '#ffc27a' : '#ff9f4a'; g.fillRect(18 + (n % 4) * 60, 18 + Math.floor(n / 4) * 60, 30, 42); });
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.9, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0 });
+    const mine = bodies.map((_, i) => i).filter((i) => i % 3 === v);
+    const im = new THREE.InstancedMesh(bodyGeo, mat, mine.length);
+    mine.forEach((i, k) => { im.setMatrixAt(k, bodies[i]); im.setColorAt(k, colors[i]); });
+    im.castShadow = true; im.receiveShadow = true;
+    scene.add(im);
+    return mat;
+  });
   const roofGeo = gableRoof(1, 1, 1, 0.04);
   const roofMat = new THREE.MeshStandardMaterial({ color: '#b5654a', roughness: 0.8 });
   const roofMesh = new THREE.InstancedMesh(roofGeo, roofMat, roofs.length);
@@ -674,4 +704,5 @@ function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 'high' |
     hill.position.set(Math.cos(a) * r, -2, Math.sin(a) * r);
     scene.add(hill);
   }
+  return (k) => bodyMats.forEach((m) => { m.emissiveIntensity = Math.max(0, (k - 0.2) / 0.8) * 1.5; });
 }

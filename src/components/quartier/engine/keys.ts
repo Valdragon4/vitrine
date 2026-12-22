@@ -4,6 +4,7 @@ import { KEYS, type Footprint, type KeyName } from './layout';
 import { akhDesktop, alhpiDesktop, alhpiPhone, coucouPhone, darkScreen, ordelyTablet, projection, type Screen } from './screens';
 import { plateTexture, stripeTexture, type Rnd, type Surface, type Textures } from './textures';
 import { dressLate } from './pbr';
+import { lucieAt } from './lucie';
 import { limbDir, makeBody, shinDir, type Body, type Pose } from './people';
 
 /**
@@ -215,7 +216,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
   const limbG = new THREE.CapsuleGeometry(0.065, 0.5, 3, 8); limbG.translate(0, -0.3, 0);
   const legG = new THREE.CapsuleGeometry(0.075, 0.55, 3, 8); legG.translate(0, -0.33, 0);
   /** Personnages simples, et le modèle MakeHuman qui les remplacera (`passant_<n>`, voir passants.py). */
-  const people: { p: ReturnType<typeof person>; seated: boolean; model: number[]; body?: Body;
+  const people: { p: ReturnType<typeof person>; seated: boolean; model: number[]; body?: Body; lead?: boolean;
     /** téléphone tenu en main : objet (enfant du groupe du personnage), dimensions, coude vers `pole` */
     hold?: { side: 'l' | 'r'; obj: THREE.Object3D; w: number; h: number; d: number; pole: THREE.Vector3 } }[] = [];
   const silhouette = new Set<THREE.BufferGeometry>([torsoG, headG, limbG, legG]);
@@ -252,7 +253,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
   const world = (g: THREE.Object3D, x: number, y: number, z: number) => g.localToWorld(new THREE.Vector3(x, y, z));
 
   const screens = {
-    ordely: ordelyTablet(), coucou: coucouPhone('Léa'), coucouMini: coucouPhone('Martine'),
+    ordely: ordelyTablet(), coucou: coucouPhone('Lucie'), coucouMini: coucouPhone('Martine'),
     akh: akhDesktop(), alhpi: alhpiDesktop(), alhpiPhone: alhpiPhone(), smsMini: darkScreen(), film: projection(),
   };
 
@@ -302,7 +303,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     const baker = person('#f4efe6', '#3b3b40', false, 2);
     baker.g.position.set(-1.3, 0.08, -1.05); group.add(baker.g);
     // toque : posée sur la tête du personnage modélisé, quelle que soit sa taille (adoptPeople)
-    mesh(baker.g, new THREE.CylinderGeometry(0.15, 0.13, 0.22, 16), cloth('#f4efe6'), 0, 1.8, 0).userData.onHead = true;
+    mesh(baker.g, new THREE.CylinderGeometry(0.15, 0.13, 0.22, 16), cloth('#f4efe6'), 0, 1.8, 0).userData.onHead = 0.06;
     // la tablette Ordely, sur son support au bout du comptoir, tournée vers la porte
     const stand = mesh(group, boxUV(0.08, 0.1, 0.08), dark, 0.4, 1.1, 0.08, false);
     const tablet = device(group, 0.27, 0.185, 0.012, screens.ordely, 0.01);
@@ -350,17 +351,24 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     // adhérents : sur leur tapis, téléphone posé à côté
     const gymPhones: THREE.Group[] = [];
     const gym = [0, 1, 2].map((i) => {
-      const p = person(pick(['#2f5d50', '#7b3a35', '#14306a', '#6b4a6b']), '#1f2a38', false, [[7, 4], [1], [4, 0]][i]);
+      const p = person(pick(['#2f5d50', '#7b3a35', '#14306a', '#6b4a6b']), '#1f2a38', false, [[7, 3, 2], [1], [0]][i]);
       p.g.position.set(-2.4 + i * 1.6, 0.12, -0.7); group.add(p.g);
       const ph = device(group, 0.075, 0.155, 0.009, screens.coucouMini, 0.004);
       ph.g.position.set(-2.0 + i * 1.6, 0.13, 0.55); ph.g.rotation.x = -Math.PI / 2; gymPhones.push(ph.g);
       return p;
     });
     finish(group, b);
-    // le passant devant la baie : il marche vers le nord, s'arrête, lit sa notification
-    const passer = person('#c6a64a', '#2c3e50', false, 0);
+    // Lucie (lucie.ts) : elle traverse tout le quartier, téléphone en main ; ici, sa pose d'arrêt
+    const passer = person('#c6a64a', '#2c3e50', false, 4);
+    people[people.length - 1].lead = true;
+    // bonnet jade, l'accent du site : on la reconnaît de loin et de dos
+    const knit = cloth('#5cc491');
+    const cap = new THREE.Group(); cap.userData.onHead = -0.075; cap.position.y = 1.66; passer.g.add(cap);
+    mesh(cap, new THREE.SphereGeometry(0.128, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.95, 1.1, 1.08), knit, 0, 0, 0);
+    mesh(cap, new THREE.TorusGeometry(0.118, 0.022, 8, 24).rotateX(Math.PI / 2).scale(0.97, 1.5, 1.1), knit, 0, 0.0, 0);
+    mesh(cap, new THREE.SphereGeometry(0.042, 12, 8), cloth('#dff3e8'), 0, 0.17, 0);
     // au milieu du trottoir intérieur, que les marcheurs laissent aux scènes
-    passer.g.position.set(16.3, 0.06, 7.4); passer.g.rotation.y = Math.PI; scene.add(passer.g);
+    passer.g.position.set(16.3, 0.2, 7.4); passer.g.rotation.y = Math.PI; scene.add(passer.g);
     passer.armR.rotation.x = -1.1; passer.armR.rotation.z = 0.25;
     const ph = device(passer.g, 0.075, 0.155, 0.009, screens.coucou, 0.004);
     // tenu devant soi : écran tourné vers le visage, haut du téléphone incliné vers l'avant
@@ -427,7 +435,9 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     tvTex.colorSpace = THREE.SRGBColorSpace; tvTex.anisotropy = 4;
     tvTex.repeat.set(1, 1 / 3); tvTex.offset.set(0, 2 / 3);
     const tv = new THREE.Mesh(new THREE.PlaneGeometry(1.14, 0.64), new THREE.MeshBasicMaterial({ map: tvTex, toneMapped: false, color: new THREE.Color(0.85, 0.85, 0.85) }));
-    tv.position.set(-5.67, 1.95, -0.6); tv.rotation.y = Math.PI / 2; group.add(tv);
+    // en avant du mur, avec son propre boîtier : l'enduit du modèle exporté recouvrait l'écran et son cadre
+    tv.position.set(-5.56, 1.95, -0.6); tv.rotation.y = Math.PI / 2; group.add(tv);
+    const tvCase = mesh(group, new THREE.BoxGeometry(0.16, 0.7, 1.2), dark, -5.645, 1.95, -0.6);
     // salle : parquet, scène, écran, chaises et public, projecteur et son faisceau
     b.box(ID, solid('#9b7653', { roughness: 0.6 }), hw - 2 * t, 0.08, d - 2 * t, hc, 0.04, 0, false);
     b.box(ID, solid('#5a3d2b', { roughness: 0.7 }), 0.95, 0.4, d - 2 * t, 5.27, 0.2, 0);
@@ -490,7 +500,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
     return {
       kb: { group, chimney: group, x: K.x, z: K.z, light: world(group, fc, 3.2, 0.5), tag: world(group, 0, HH + 3.4, 0) },
       tv: focusOf(tv, 0.64), film: focusOf(film, 2.7), tvTex, beamM,
-      adopt: adoptModel(group, new Set<THREE.Object3D>([tv, film, beam, ...posters])),
+      adopt: adoptModel(group, new Set<THREE.Object3D>([tv, tvCase, film, beam, ...posters])),
     };
   })();
 
@@ -569,7 +579,6 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
   let lastDraw = -1;
   const gx = new THREE.Vector3(), gy = new THREE.Vector3(), gz = new THREE.Vector3(), gd = new THREE.Vector3(), gf = new THREE.Vector3(), ga = new THREE.Vector3();
   const pose = { upperarm_l: new THREE.Vector3(), upperarm_r: new THREE.Vector3(), thigh_l: new THREE.Vector3(), thigh_r: new THREE.Vector3(), calf_l: new THREE.Vector3(), calf_r: new THREE.Vector3() };
-  const passerStop = sport.passer.g.position.z;
   return {
     buildings: { bakery: bakery.kb, sport: sport.kb, cinema: cinema.kb, asso: asso.kb },
     adopt: { bakery: bakery.adopt, cinema: cinema.adopt, sport: sport.adopt, asso: asso.adopt },
@@ -578,9 +587,12 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
       // modèle choisi par son nom (passants.py) : le premier préféré présent et libre ; sinon un autre libre
       const byName = new Map(templates.map((t) => [t.name, t]));
       const used = new Set<THREE.Object3D>();
+      // Lucie garde toujours son modèle, les autres se partagent le reste
+      people.filter((e) => e.lead).forEach((e) => { const t = byName.get(`passant_${e.model[0]}`); if (t) used.add(t); });
       const made = people.map((e) => {
-        const t = e.model.map((n) => byName.get(`passant_${n}`)).find((x) => x && !used.has(x))
-          ?? templates.find((x) => !used.has(x)) ?? templates[e.model[0] % templates.length];
+        const own = e.lead ? byName.get(`passant_${e.model[0]}`) : undefined;
+        const t = own ?? e.model.map((n) => byName.get(`passant_${n}`)).find((x) => x && !used.has(x))
+          ?? e.model.map((n) => byName.get(`passant_${n}`)).find((x) => x) ?? templates.find((x) => !used.has(x)) ?? templates[e.model[0] % templates.length];
         used.add(t);
         return makeBody(t);
       });
@@ -592,7 +604,7 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
         e.p.g.add(b.root);
         e.p.g.children.forEach((c) => {
           if ((c as THREE.Mesh).isMesh && silhouette.has((c as THREE.Mesh).geometry)) c.visible = false;
-          if (c.userData.onHead) c.position.y = b.headTop + 0.06;
+          if (typeof c.userData.onHead === 'number') c.position.y = b.headTop + c.userData.onHead;
         });
         e.body = b;
       });
@@ -601,13 +613,15 @@ export function buildKeys(scene: THREE.Scene, kit: Kit, quality: 'high' | 'low')
       bakery.baker.g.rotation.y = Math.sin(time * 0.7) * 0.6;
       bakery.baker.armR.rotation.x = -0.6 - Math.abs(Math.sin(time * 1.3)) * 0.4;
 
-      // le passant arrive en même temps que la caméra, puis s'arrête sur sa notification
-      const walk = clamp((s - 3.02) / 0.26);
-      sport.passer.g.position.z = passerStop + (1 - ease(walk)) * 4.2;
-      const stride = walk > 0 && walk < 1 ? Math.sin(time * 7) * 0.5 : 0;
+      // Lucie marche devant la caméra ; ses pas suivent la distance parcourue, donc le défilement
+      const L = lucieAt(s);
+      sport.passer.g.visible = L.visible;
+      sport.passer.g.position.x = L.x; sport.passer.g.position.z = L.z; sport.passer.g.rotation.y = L.yaw;
+      const stride = L.moving ? Math.sin(L.dist * 4.4) * 0.5 : 0;
       sport.passer.legL.rotation.x = stride; sport.passer.legR.rotation.x = -stride;
       sport.passer.armL.rotation.x = -stride * 0.6;
-      sport.passer.head.rotation.x = 0.35 * ease(T.coucou / 0.5);
+      // tête penchée sur l'écran quand elle écrit (rue du Four) et quand il sonne
+      sport.passer.head.rotation.x = Math.max(s < 2.1 ? 0.3 : 0, s < 3.9 ? 0.35 * ease(T.coucou / 0.5) : 0);
       // dans la salle : le coucou sort, les adhérents lancent l'exercice
       const go = ease(T.gym / 0.6);
       sport.bird.position.z = 0.06 + go * 0.16 * (0.75 + 0.25 * Math.sin(time * 9));

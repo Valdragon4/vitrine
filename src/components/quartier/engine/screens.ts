@@ -108,7 +108,7 @@ export function ordelyTablet(): Screen {
  * installée) : titre et texte du planificateur (`lib/engine.ts` : une
  * salutation, puis « Prénom, titre de l'exercice »), icône de l'application.
  */
-export function coucouPhone(first = 'Léa'): Screen {
+export function coucouPhone(first = 'Lucie'): Screen {
   const W = 360, H = 740;
   const icon = images(['/quartier/ecrans/acoukou-192.png']);
   const title = 'Coucou ! 30 secondes rien que pour toi';

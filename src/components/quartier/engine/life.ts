@@ -385,5 +385,7 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     }
     for (const c of clouds) { c.s.position.x += c.v * dt; if (c.s.position.x > 480) c.s.position.x = -480; }
   }
-  return { update, adoptCars, adoptPeople };
+  /** Nuages : la couleur du ciel les teinte, la nuit les efface. */
+  const tintClouds = (c: THREE.Color, opacity: number) => { for (const k of clouds) { k.s.material.color.copy(c); k.s.material.opacity = opacity; } };
+  return { update, adoptCars, adoptPeople, tintClouds };
 }

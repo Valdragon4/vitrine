@@ -16,6 +16,8 @@ import { makeTextures } from './textures';
 import type { Timers } from './keys';
 import type { KeyName } from './layout';
 import { band, DARK, INSIDE, makePath, TRIGGERS, UNDERGROUND, type Key } from './path';
+import { makeMood, makeSky, makeStreetGlow, STREET_LIGHTS, streetLevel } from './light';
+import { lucieAt } from './lucie';
 
 /**
  * Moteur du quartier : un rendu three.js impératif, monté par le composant
@@ -34,7 +36,10 @@ export interface QuartierOptions {
   sides: ('left' | 'right')[];
   tags: { el: HTMLElement; at: AnchorName }[];
   reduceMotion: boolean;
-  onChapter?: (index: number) => void;
+  /** Point du plan de quartier (repère du monde, x et z) : la position de Lucie, ou de la caméra. */
+  dot?: SVGElement | null;
+  /** Le plan lui-même : il s'efface pendant les gros plans, qu'il recouvrirait. */
+  plan?: HTMLElement | SVGElement | null;
 }
 
 export interface Quartier {
@@ -83,9 +88,9 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.08, 3000);
 
   // ---------------------------------------------------------------- ciel et lumière
-  // Après-midi d'automne : le soleil est celui de la photo du ciel (29° au-dessus de l'horizon).
+  // Position du soleil à l'ouverture ; il se couche pendant le parcours (light.ts).
   const loaders = makeLoaders(renderer);
-  const elevation = SKY.sunElevation, azimuth = 100;
+  const elevation = SKY.sunElevation, azimuth = 84;
   const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elevation), THREE.MathUtils.degToRad(azimuth));
 
   // Ciel photographié (HDRI, soleil écrêté) : fond visible, lumière d'ambiance et reflets.
@@ -107,13 +112,14 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   const rot = skyRotation(sunDir);
   scene.environmentRotation.set(0, rot, 0);
   scene.backgroundRotation.set(0, rot, 0);
-  const skyBackground: THREE.Texture | THREE.Color = skyTex ?? new THREE.Color('#c3cfd9');
-  scene.background = skyBackground;
+  // ciel visible : un dôme qui passe du jour au couchant, puis aux étoiles (light.ts)
+  const mood = makeMood();
+  const sky = makeSky(skyTex);
+  scene.add(sky.mesh);
+  scene.background = fogDown;
 
   // brume : la couleur de l'horizon de ce ciel, pour que la ville s'y fonde au loin
-  const fogDensity = quality === 'high' ? 0.0009 : 0.0012;
-  const fogDay = new THREE.Color('#cbd6df');
-  const fog = new THREE.FogExp2(fogDay.getHex(), fogDensity);
+  const fog = new THREE.FogExp2('#e3d3bb', 0.0015);
   scene.fog = fog;
 
   const sun = new THREE.DirectionalLight('#fff0dc', 3.4);
@@ -138,6 +144,9 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   await breathe();
   // Opaques par défaut ; ils ne deviennent transparents que pendant les rayons X.
   city.fade.forEach((m) => { m.transparent = false; m.depthWrite = true; });
+  const streetGlow = makeStreetGlow(city.props.lamps);
+  scene.add(streetGlow.group);
+  const lanterns: THREE.MeshStandardMaterial[] = [];
   const life = buildLife(scene, rnd, tex.cloud, city.keys.buildings.bakery.chimney, quality);
   await breathe();
   const B = city.keys.buildings;
@@ -238,10 +247,12 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
 
   // ---------------------------------------------------------------- boucle
   let xray = 0, xrayTarget = 0, raf = 0, time = 0, last = performance.now(), roll = 0, lastYaw = 0;
-  let s = readScroll(), lastChapter = -1;
+  let s = readScroll();
   const timers: Timers = { order: 0, coucou: 0, gym: 0, tv: 0, film: 0, sms: 0 };
   const camP = new THREE.Vector3(), camL = new THREE.Vector3(), proj = new THREE.Vector3();
-  let transparentNow = false;
+  let transparentNow = false, streetK = 0;
+  const cloudC = new THREE.Color(), white = new THREE.Color(1, 1, 1);
+  const roomAt = city.roomLights.map((l) => ({ p: l.position.clone(), c: l.color.clone(), d: l.distance }));
   let shadowExtent = 0;
   // qualité adaptative : on mesure la durée des images une fois la ville compilée
   let ema = 16, slowFor = 0, level = 0, started = 0;
@@ -271,8 +282,6 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     const goal = readScroll();
     s += (goal - s) * (reduceMotion ? 1 : 1 - Math.exp(-dt * 4.5));
     if (Math.abs(goal - s) < 1e-4) s = goal;
-    const chapter = Math.floor(goal);
-    if (chapter !== lastChapter) { lastChapter = chapter; opts.onChapter?.(chapter); }
 
     const u = keyAt(s);
     const n = keys.length - 1;
@@ -309,7 +318,12 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
       sc.updateProjectionMatrix();
     }
     sun.target.position.set(camL.x, 0, camL.z);
-    sun.position.copy(sun.target.position).addScaledVector(sunDir, 200);
+    // l'heure qu'il est : tout se règle sur la position de lecture (light.ts)
+    const M = mood(s);
+    sun.position.copy(sun.target.position).addScaledVector(M.dir, 200);
+    sun.color.copy(M.sunC); sun.intensity = M.sun;
+    renderer.toneMappingExposure = M.exposure;
+    bloom.strength = 0.16 + M.city * 0.22; bloom.threshold = 0.95 - M.city * 0.1;
 
     // scènes des bâtiments : un chronomètre par scène, remis à zéro si l'on remonte
     (Object.keys(TRIGGERS) as (keyof Timers)[]).forEach((k) => {
@@ -327,9 +341,12 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     });
     const dark = band(s, DARK);
     lamp.position.copy(B[room].light);
-    lamp.intensity = Math.max(inside * 9, near * 6) * (1 - dark * 0.9);
-    scene.environmentIntensity = 1 - dark * 0.85;
-    hemi.intensity = 0.15 * (1 - dark * 0.9);
+    lamp.intensity = Math.max(inside * 8.5, near * (6 + M.city * 6)) * (1 - dark * 0.9);
+    scene.environmentIntensity = M.env * (1 - dark * 0.85);
+    hemi.color.copy(M.hemiC); hemi.intensity = M.hemi * (1 - dark * 0.9);
+    city.night(M.city);
+    streetGlow.set(M.city);
+    lanterns.forEach((m) => { m.emissiveIntensity = 0.6 + M.city * 4; });
 
     // rayons X : sol et murs s'effacent ; sous la place, toujours
     xray += (xrayTarget - xray) * (reduceMotion ? 1 : 0.08);
@@ -344,12 +361,26 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     if (nowTransparent) city.fade.forEach((m) => { m.opacity = opacity; });
     city.cables.material.opacity = see;
     city.cables.plotMaterial.opacity = see * 0.8;
-    city.roomLights[0].intensity = see * 14;
-    city.roomLights[1].intensity = see * 10;
+    // Deux lampes réelles, partagées : la salle des machines, et avant et après elle la rue
+    // (aux places de STREET_LIGHTS). Leur nombre ne change pas : rien n'est recompilé.
+    let street = 0;
+    STREET_LIGHTS.forEach((l, k) => { const v = streetLevel(s, k); if (v > street) { street = v; streetK = k; } });
+    city.roomLights.forEach((l, i) => {
+      if (street > 0) { l.position.fromArray(STREET_LIGHTS[streetK].at[i]); l.color.set('#ffb76a'); l.distance = 34; l.intensity = street * STREET_LIGHTS[streetK].k; }
+      else { l.position.copy(roomAt[i].p); l.color.copy(roomAt[i].c); l.distance = roomAt[i].d; l.intensity = see * (i ? 10 : 14); }
+    });
     // sous terre, on ne voit plus le ciel (il serait vu par en dessous) : fond sombre
-    scene.background = down < 0.5 ? skyBackground : fogDown;
-    fog.color.copy(fogDay).lerp(fogDown, down);
-    fog.density = fogDensity * (1 - down * 0.6);
+    sky.mesh.visible = down < 0.5;
+    sky.update(M, camP);
+    life.tintClouds(cloudC.copy(M.fogC).lerp(white, 0.45 * (1 - M.stars)), 0.6 * (1 - M.stars));
+    fog.color.copy(M.fogC).lerp(fogDown, down);
+    fog.density = M.fog * (1 - down * 0.6) * (1 - inside * 0.8);
+    if (opts.plan) opts.plan.style.opacity = clamp(1 - focus * 1.6).toFixed(2);
+    if (opts.dot) {
+      const L = lucieAt(s);
+      const onMap = L.visible ? L : { x: clamp(camP.x, -28, 34), z: clamp(camP.z, -30, 22) };
+      opts.dot.setAttribute('transform', `translate(${onMap.x.toFixed(2)} ${onMap.z.toFixed(2)})`);
+    }
     for (const p of pulses) { const v = (time * 0.3 + p.o) % 1; p.c.getPoint(v, p.m.position); (p.m.material as THREE.MeshBasicMaterial).opacity = see * Math.sin(v * Math.PI); }
     city.racks.forEach((l, i) => { l.emissiveIntensity = 0.3 + (Math.sin(time * 3 + i * 1.7) > 0.3 ? 1.6 : 0.2) * (0.3 + see * 0.7); });
     if (gtao) gtao.enabled = see < 0.2;
@@ -424,7 +455,10 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     .catch((err) => console.warn('Quartier : matières photographiques indisponibles', err));
   const propsGroup = new THREE.Group();
   track(loadProps(propsGroup, city.props, loaders.gltf, quality, adoptMaterial, () => alive)
-    .then(() => stage(propsGroup, () => { scene.add(propsGroup); city.props.group.visible = false; })))
+    .then(() => stage(propsGroup, () => {
+      scene.add(propsGroup); city.props.group.visible = false;
+      propsGroup.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial; if (m?.name === 'lanterne' && !lanterns.includes(m)) lanterns.push(m); });
+    })))
     .catch((err) => console.warn('Quartier : arbres et mobilier modélisés indisponibles, volumes simples gardés', err));
   // chantier et grue : la tête de la grue tourne et la charge se balance, comme avant
   track(loaders.gltf.loadAsync(quality === 'high' ? '/quartier/chantier.glb' : '/quartier/chantier-basse.glb').then((g) => {
