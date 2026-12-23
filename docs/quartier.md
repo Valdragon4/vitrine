@@ -94,10 +94,16 @@ carrefours (insertions mal détectées, interblocages), et le bus, trop long
 pour tenir entre deux carrefours rapprochés et qui balayait l'autre voie dans
 les virages.
 
-Chaque voiture est posée sur ses deux essieux, qui suivent la route : la caisse
-s'oriente de l'un à l'autre, les roues avant braquent, toutes tournent de la distance
-parcourue. Les voitures s'arrêtent devant Lucie, devant la caméra et entre les deux.
-Les phares s'allument avec le soir.
+L'essieu arrière de chaque voiture suit la voie (`route.ts`) ; la caisse est dans
+son axe, l'avant et le braquage s'en déduisent : aucune roue ne dérape. La courbure
+des virages monte et redescend progressivement, la voiture ralentit avant et penche
+un peu. Les trottoirs sont arrondis aux angles des îlots (`KERB_RADIUS`). Un angle se
+réserve (`cornerStop`, `life.ts`) : deux voitures ne s'y croisent pas, et on n'y entre
+que si l'on peut en ressortir. Changer un rayon ou une voie oblige à revérifier :
+trottoir mordu, voitures qui se touchent, files bloquées (simuler dix minutes).
+
+Les voitures s'arrêtent devant Lucie, devant la caméra et entre les deux. Les phares
+s'allument avec le soir.
 
 ## Rendu
 
@@ -118,6 +124,13 @@ Les phares s'allument avec le soir.
 - Au-delà (`far.ts`) : la ville porte des photos de ces mêmes façades.
 - L'occlusion ambiante ignore les feuillages découpés : sa passe de normales ne
   connaît pas l'alpha et chaque arbre y comptait pour un rectangle.
+- Vitrines (`goods.ts`) : un étalage modélisé par métier, tiré de l'enseigne, dans une
+  niche de 75 cm derrière une vraie vitre ; au-delà, la pièce en trompe-l'œil.
+- Murs sans ouverture (`walls.ts`) : pignons percés de fenêtres quand rien ne les
+  cache, sinon conduits, ancres, réclames peintes (inventées) ou lierre. `dress`
+  (`houses.ts`) habille de même les bâtiments qu'on visite.
+- Avec `?mesures`, `quartierVue = [x, y, z, versX, versY, versZ]` dans la console
+  place la caméra où l'on veut ; `quartierVue = null` la rend au parcours.
 - `?mesures` écrit dans la console le poids de chaque objet et l'emprise des maisons.
 - Rendu tonal **Neutral** (Khronos PBR Neutral), exposition 0,9 : les couleurs
   des textures et des écrans restent celles de la source. AgX, essayé, délavait

@@ -7,7 +7,7 @@ import type { Rnd, Textures } from './textures';
  * Au-delà du quartier : la ville jusqu'à la campagne, puis des collines boisées.
  *
  * Les façades sont des photos du vrai kit (`kit.ts`), une travée par case
- * (`facades.jpg`, tools/quartier/facades.md) : à cent mètres, elles se
+ * (`facades.jpg`, tools/quartier/facades.ts) : à cent mètres, elles se
  * confondent avec les immeubles modélisés. Chaque travée tire sa case ; la moitié des
  * cases a un double allumé (`facades-nuit.jpg`) pour le soir.
  * Les arbres sont des images d'arbres scannés, tournées vers le quartier.
@@ -35,10 +35,15 @@ export function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: '
   const roads: THREE.Matrix4[] = [];
   const built: [number, number, number, number][] = [];
 
+  // les pignons attendent que tous les immeubles soient placés : on sait alors lesquels se voient
+  const gables: (() => void)[] = [];
+  const hash = (a: number, b: number) => { const t = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return t - Math.floor(t); };
+
   function building(x: number, z: number, w: number, d: number, floors: number, ry: number) {
     const M = new THREE.Matrix4().makeRotationY(ry).setPosition(x, 0, z), v = new THREE.Vector3(), n = new THREE.Vector3();
     const FH = 2.95, bays = Math.max(1, Math.round(w / 2.2)), bw = w / bays, h = FH * (floors + 1), shut = Math.floor(rnd() * 4), shop = rnd() < 0.3;
     c.set(TINTS[Math.floor(rnd() * TINTS.length)]).lerp(PALE, 0.4);
+    const tint = c.clone();
     const q = (a: number[], b: number[], cc: number[], e: number[], u: [number, number, number, number], nn: number[]) => {
       n.set(nn[0], nn[1], nn[2]).transformDirection(M);
       const U = [[u[0], u[1]], [u[2], u[1]], [u[2], u[3]], [u[0], u[3]]], P = [a, b, cc, e];
@@ -51,8 +56,18 @@ export function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: '
         const u = f === 0 ? (s > 0 && b === door ? cell(0, 2) : s > 0 && shop ? cell(2, 2) : cell(1, 2)) : cell(shut, rnd() < 0.42 ? 1 : 0);
         q([x0, y0, zf], [x1, y0, zf], [x1, y0 + FH, zf], [x0, y0 + FH, zf], u, [0, 0, s]);
       }
-      const xs = (s * w) / 2, u = cell(3, 2, 0.02);
-      q([xs, 0, s * d / 2], [xs, 0, -s * d / 2], [xs, h, -s * d / 2], [xs, h, s * d / 2], u, [s, 0, 0]);
+      gables.push(() => {
+        const xs = (s * w) / 2, side = v.set(xs + s * 0.4, 0, 0).applyMatrix4(M).clone(), shown = hash(x + s * 3.1, z);
+        c.copy(tint);
+        // mur mitoyen, ou un pignon sur quatre : aveugle ; sinon une ou deux travées de fenêtres
+        const open = shown > 0.25 && !built.some(([a, b, e, f]) => side.x > a && side.x < e && side.z > b && side.z < f);
+        const bays = open ? (shown > 0.55 ? [0, 1, 0, 1, 0] : [0, 0, 1, 0, 0]) : [0], bw = d / bays.length;
+        bays.forEach((win, b) => {
+          const z0 = s * (d / 2 - b * bw), z1 = z0 - s * bw;
+          if (!win) { q([xs, 0, z0], [xs, 0, z1], [xs, h, z1], [xs, h, z0], cell(3, 2, 0.02), [s, 0, 0]); return; }
+          for (let f = 0; f <= floors; f++) q([xs, f * FH, z0], [xs, f * FH, z1], [xs, (f + 1) * FH, z1], [xs, (f + 1) * FH, z0], f ? cell(shut, hash(z + f, x + b) < 0.42 ? 1 : 0) : cell(1, 2), [s, 0, 0]);
+        });
+      });
     }
     // toit : deux pans ou à la Mansart, faîtage, souches
     const tiled = rnd() < 0.62, mans = !tiled && rnd() < 0.5, e = d / 2 + 0.25, rise = d * (tiled ? 0.34 : 0.42), y = h + 0.05;
@@ -96,6 +111,7 @@ export function buildFar(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: '
       }
     }
   }
+  gables.forEach((f) => f());
   const walls = new THREE.BufferGeometry();
   walls.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); walls.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   walls.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); walls.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));

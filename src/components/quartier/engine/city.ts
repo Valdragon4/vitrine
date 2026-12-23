@@ -7,7 +7,9 @@ import { buildKeys, type Keys } from './keys';
 import { KEYS, type KeyName } from './layout';
 import type { SurfaceUsers } from './pbr';
 import type { Props } from './props';
+import { Geo } from './kit';
 import { walkways } from './life';
+import { KERB_RADIUS } from './route';
 import { plateTexture, type Rnd, type Surface, type Textures } from './textures';
 
 /**
@@ -130,6 +132,8 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   patchShader(glassMat, { interior: { night, shop: { value: 0 } } });
   const shopGlassMat = plain('#0a0d0f', { roughness: 0.04, metalness: 0, envMapIntensity: 1 });
   patchShader(shopGlassMat, { interior: { night, shop: { value: 1 } } });
+  // vitre des devantures : presque invisible de face, elle ne montre que ses reflets
+  const shopFront = new THREE.MeshPhysicalMaterial({ color: '#dfe8ea', roughness: 0.03, metalness: 0, transparent: true, opacity: 0.1, depthWrite: false, envMapIntensity: 1.1 });
   const paintMat = plain('#ffffff', { roughness: 0.5 });
   weather(paintMat, 0.3, 0.3, 0.25);
 
@@ -171,6 +175,8 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   const streets: Street[] = [];
   ZS.forEach((z) => streets.push({ axis: 'x', c: z, a: XS[0], b: XS[2], cross: XS, outer: z === 16 ? 1 : z === -16 ? -1 : 0 }));
   XS.forEach((x) => streets.push({ axis: 'z', c: x, a: ZS[0], b: ZS[2], cross: ZS, outer: x === 20 ? 1 : x === -24 ? -1 : 0 }));
+  const CORNER = 3 + KERB_RADIUS;
+  const isBlock = (x: number, z: number, a: number, b: number) => x + a > XS[0] && x + a < XS[2] && z + b > ZS[0] && z + b < ZS[2];
   const marks: THREE.Matrix4[] = [];
   streets.forEach((s) => {
     const P = (u: number, v: number): [number, number] => (s.axis === 'x' ? [u, v] : [v, u]);
@@ -183,7 +189,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
       const v = s.c + side * 3.75;
       const segs: [number, number][] = s.outer === side
         ? [[s.a - 4.5, s.b + 4.5]]
-        : s.cross.slice(0, -1).map((c0, k) => [c0 + 3, s.cross[k + 1] - 3] as [number, number]);
+        : s.cross.slice(0, -1).map((c0, k) => [c0 + CORNER, s.cross[k + 1] - CORNER] as [number, number]);
       segs.forEach(([a, b]) => {
         [x, z] = P((a + b) / 2, v); [w, d] = S(b - a, 1.5);
         batch.box(ID, M.pavement, w, 0.2, d, x, 0.1, z, false);
@@ -214,9 +220,20 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
     [-1, 1].forEach((side) => { batch.box(ID, M.pavement, l, 0.2, 1.5, m, 0.1, 16 + side * 3.75, false); batch.box(ID, M.curb, l, 0.22, 0.16, m, 0.11, 16 + side * 3.03, false); });
     reserve(x0 - 2, 11.4, x1, 20.6);
   }
+  // Angles des îlots : trottoir et bordure arrondis, les voitures tournent au ras sans y monter.
+  const arc = (r: number, n = 14) => Array.from({ length: n + 1 }, (_, i) => new THREE.Vector2(CORNER - r * Math.cos((i / n) * Math.PI / 2), CORNER - r * Math.sin((i / n) * Math.PI / 2)));
+  const flat = (pts: THREE.Vector2[], h: number) => new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: h, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, h, 0);
+  const cornerWalk = flat([...arc(KERB_RADIUS - 0.03), new THREE.Vector2(CORNER, 4.5), new THREE.Vector2(4.5, 4.5), new THREE.Vector2(4.5, CORNER)], 0.2);
+  const cornerKerb = flat([...arc(KERB_RADIUS + 0.05), ...arc(KERB_RADIUS - 0.11).reverse()], 0.22);
+  const turned = (a: number, b: number) => (a > 0 ? (b > 0 ? 0 : Math.PI / 2) : b > 0 ? -Math.PI / 2 : Math.PI);
   XS.forEach((x) => ZS.forEach((z) => {
     reserve(x - 4.6, z - 4.6, x + 4.6, z + 4.6);
-    [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => batch.box(ID, M.pavement, 1.5, 0.2, 1.5, x + a * 3.75, 0.1, z + b * 3.75, false));
+    [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => {
+      if (!isBlock(x, z, a, b)) { batch.box(ID, M.pavement, 1.5, 0.2, 1.5, x + a * 3.75, 0.1, z + b * 3.75, false); return; }
+      const m = place(x, 0, z, turned(a, b));
+      batch.add(cornerWalk, M.pavement, m, false); batch.add(cornerKerb, M.curb, m, false);
+      batch.box(ID, M.asphalt, CORNER - 3, 0.1, CORNER - 3, x + a * (CORNER + 3) / 2, 0.049, z + b * (CORNER + 3) / 2, false);
+    });
   }));
   const markMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.paint, marks.length);
   marks.forEach((m, i) => markMesh.setMatrixAt(i, m));
@@ -226,9 +243,11 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   // ---------------------------------------------------------------- immeubles
   const houses = makeHouses({
     walls, brick: bricks[0], trims, plinth: M.plinth, tiles: M.tiles, slate: M.slate, zinc: M.zinc, terracotta: M.terracotta,
-    iron: M.iron, paint: paintMat, glass: glassMat, shopGlass: shopGlassMat,
-  }, { high: quality === 'high', fabric, fadable: (m) => fade.push(m), noAwning: underCamera });
-  const { house } = houses;
+    iron: M.iron, paint: paintMat, glass: glassMat, shopGlass: shopGlassMat, clear: shopFront,
+  }, { night, high: quality === 'high', fabric, fadable: (m) => fade.push(m), noAwning: underCamera });
+  const { house, dress } = houses;
+  const bakerWood = plain('#4a3020', { roughness: 0.6 }, true);
+  const plots: { x: number; z: number; w: number; d: number; floors: number; theta: number; r: number[] }[] = [];
 
   // ---------------------------------------------------------------- bâtiments qu'on visite (keys.ts)
   const woodDark = new THREE.MeshStandardMaterial({ color: '#7a5236', map: tex.wood.map, roughness: 0.7 });
@@ -303,6 +322,18 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   const lotSign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.85), new THREE.MeshBasicMaterial({ map: plateTexture('Votre projet ?', '#0f3a2e'), transparent: true, side: THREE.DoubleSide, toneMapped: false }));
   lotSign.position.set(24.2, 2.3, -8); lotSign.rotation.y = -Math.PI / 2; scene.add(lotSign);
 
+  // bungalow de chantier : bardage nervuré, châssis et fenêtres à barreaux sur les deux faces côté rue
+  {
+    const rib = plain('#c9cfd2', { roughness: 0.55, metalness: 0.2 }, true), frame = plain('#27506b', { roughness: 0.5 }, true), pane = plain('#1b262d', { roughness: 0.12 }, true);
+    for (const [m, w, wins] of [[place(24.095, 0, -5.1, -Math.PI / 2), 2.3, [0]], [place(27, 0, -3.945), 5.8, [-1.7, 1.2]]] as [THREE.Matrix4, number, number[]][]) {
+      const g = new Geo(), f = new Geo(), v = new Geo(), h = w / 2;
+      for (let x = -h + 0.18; x < h - 0.14; x += 0.17) g.box(x, x + 0.08, 0.32, 2.58, 0, 0.022, 'b');
+      f.box(-h, -h + 0.13, 0.2, 2.7, 0, 0.04, 'b'); f.box(h - 0.13, h, 0.2, 2.7, 0, 0.04, 'b'); f.box(-h, h, 0.2, 0.33, 0, 0.045, 'b'); f.box(-h, h, 2.56, 2.72, 0, 0.045, 'b');
+      for (const x of wins) { f.box(x - 0.52, x + 0.52, 1.15, 2.2, 0, 0.05, 'b'); v.box(x - 0.45, x + 0.45, 1.22, 2.0, 0.05, 0.053, 'b'); for (let k = -3; k <= 3; k++) g.box(x + k * 0.12 - 0.008, x + k * 0.12 + 0.008, 1.2, 2.02, 0.085, 0.1, 'b'); g.box(x - 0.52, x + 0.52, 2.02, 2.2, 0.05, 0.11, 'b'); }
+      batch.add(g.build(), rib, m); batch.add(f.build(), frame, m); batch.add(v.build(), pane, m, false);
+    }
+  }
+
   // arrêt de bus, rue du Four : un poteau au bord du trottoir de la boulangerie (un abri barrerait
   // le passage). Côté nord, il était sur le trajet de la caméra, qui le traversait vers s = 1,9.
   batch.add(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 8), M.iron, place(-17, 1.4, 12.8));
@@ -334,7 +365,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
         reserved.push(r);
         const theta = s.axis === 'x' ? (side > 0 ? Math.PI : 0) : (side > 0 ? -Math.PI / 2 : Math.PI / 2);
         const floors = isOuter ? 1 + Math.floor(rnd() * 4) : 1 + Math.floor(rnd() * 3);
-        house(x, z, w, d, floors, theta);
+        plots.push({ x, z, w, d, floors, theta, r });
         footprints.push([...r, 3.4 + floors * 3 + 3.4] as Footprint);
         placed = true;
         break;
@@ -342,6 +373,31 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
       u += placed ? w + 0.02 : 1.5;
     }
   }));
+
+  // Pignons : un voisin accolé en cache le bas, jusqu'à son faîtage ; le reste se voit et s'habille.
+  plots.forEach((p) => {
+    const ux = Math.cos(p.theta), uz = -Math.sin(p.theta); // sens +x de la façade
+    const cover = ([-1, 1] as const).map((s) => {
+      const ex = p.x + ux * s * (p.w / 2 + 0.25), ez = p.z + uz * s * (p.w / 2 + 0.25);
+      const n = plots.find((o) => o !== p && ex > o.r[0] && ex < o.r[2] && ez > o.r[1] && ez < o.r[3]);
+      return n ? [3.66 + n.floors * 2.95, Math.min(3.1, n.d * 0.44)] : [0, 0];
+    }) as [[number, number], [number, number]];
+    house(p.x, p.z, p.w, p.d, p.floors, p.theta, cover);
+  });
+  // l'étalage de la boulangerie, derrière sa vitrine
+  const bk = place(KEYS.bakery.x, 0, KEYS.bakery.z, KEYS.bakery.theta);
+  batch.box(bk, bakerWood, 3.6, 0.66, 0.6, -1.2, 0.41, 2.42);
+  houses.goods.display(new THREE.Matrix4().multiplyMatrices(bk, place(-3.0, 0.745, 2.74)), 'boulangerie', 3.6, 0.62, 1.8, rnd);
+  // murs sans ouverture des bâtiments qu'on visite
+  dress(KEYS.bakery, 'left', { mural: ['pain', 0.35, 1.75, 4.1], ivy: [[-3.05, -1.9, 0, 4.6]], ties: [[-2.5, 5.9], [2.5, 5.9]] });
+  dress(KEYS.bakery, 'right', { shutters: { at: [[-1.4, 4.1], [1.4, 4.1]], color: '#6f8896' }, ivy: [[0.6, 3.0, 0, 3.2]] });
+  dress(KEYS.bakery, 'back', { shutters: { at: [[-2.3, 4.1], [0, 4.1], [2.3, 4.1]], color: '#6f8896' }, service: 1.6 });
+  dress(KEYS.sport, 'back', { service: -2.5, trellis: [[-1.35, 0.15, 0.35, 3.5], [1.0, 2.5, 0.35, 3.5]] });
+  dress(KEYS.asso, 'left', { shutters: { at: [[-1.4, 3.9], [1.4, 3.9]], color: '#7d8f78' }, posters: [0.2, 1.05] });
+  dress(KEYS.asso, 'right', { shutters: { at: [[-1.4, 3.9], [1.4, 3.9]], color: '#7d8f78' }, ivy: [[-3.0, -0.4, 0, 3.4]] });
+  dress(KEYS.asso, 'back', { shutters: { at: [[-2.2, 3.9], [0, 3.9], [2.2, 3.9]], color: '#7d8f78' }, service: 2 });
+  dress(KEYS.cinema, 'left', { ivy: [[0.4, 3.3, 0, 3.4]], ties: [[-2, 3.1], [0.4, 3.1]] });
+  dress(KEYS.cinema, 'right', { posters: [0.6, 1.1], ivy: [[-3.4, -1.4, 0, 4.2]] });
 
   // ---------------------------------------------------------------- mobilier et arbres
   const trunkM = plain('#5a4634', { roughness: 1 }, true);
@@ -391,8 +447,10 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
     }
   }));
   XS.forEach((x) => ZS.forEach((z) => [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => {
-    if (clearOfWalk(x + a * 3.4, z + b * 4.6, 0.42)) bollard(x + a * 3.4, z + b * 4.6);
-    if (clearOfWalk(x + a * 4.6, z + b * 3.4, 0.42)) bollard(x + a * 4.6, z + b * 3.4);
+    // aux angles arrondis, les bornes suivent la bordure
+    const [p, q] = isBlock(x, z, a, b) ? [CORNER - (KERB_RADIUS - 0.38) * Math.cos(0.38), CORNER - (KERB_RADIUS - 0.38) * Math.sin(0.38)] : [3.4, 4.6];
+    if (clearOfWalk(x + a * p, z + b * q, 0.42)) bollard(x + a * p, z + b * q);
+    if (clearOfWalk(x + a * q, z + b * p, 0.42)) bollard(x + a * q, z + b * p);
   })));
   // arbres des cœurs d'îlot : toute la couronne (environ 3 m de rayon à l'échelle 1) doit être
   // libre d'immeubles et de rues, pas seulement le pied

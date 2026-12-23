@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { DOOR, doorPiece, gableEnds, Geo, gutter, pierced, PROFILES, railPiece, ridge, roofShell, shutterPiece, WIN, windowPiece } from './kit';
+import { makeGoods, TRADES } from './goods';
 import { patchShader } from './shaders';
+import { makeWalls, type Mural } from './walls';
+import type { Footprint } from './layout';
 import type { Rnd } from './textures';
 
 /**
@@ -23,6 +26,8 @@ export interface HouseMats {
   /** peinture des menuiseries, blanche : la couleur vient de chaque instance */
   paint: THREE.Material;
   glass: THREE.Material; shopGlass: THREE.Material;
+  /** vraie vitre des devantures : on voit l'étalage au travers */
+  clear: THREE.Material;
 }
 
 const SHUTTERS = ['#6f8896', '#7d8f78', '#8a4a42', '#d8d2c4', '#9aa7ab', '#48606e', '#a08a6a', '#5b6b54'];
@@ -47,7 +52,9 @@ function signs(): { map: THREE.Texture } {
   return { map };
 }
 
-export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Material[]; fadable: (m: THREE.Material) => void; noAwning: (x: number, z: number) => boolean }) {
+type Cover = [eaves: number, rise: number];
+
+export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Material[]; fadable: (m: THREE.Material) => void; noAwning: (x: number, z: number) => boolean; night: { value: number } }) {
   const merged = new Map<THREE.Material, Geo>();
   const into = (m: THREE.Material) => { let g = merged.get(m); if (!g) { g = new Geo(); merged.set(m, g); } return g; };
   const painted = new Map<string, THREE.MeshStandardMaterial>();
@@ -58,6 +65,9 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
   };
   const signMat = new THREE.MeshStandardMaterial({ map: signs().map, transparent: true, alphaTest: 0.25, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1 });
 
+  const goods = makeGoods(opts.night, opts.high); opts.fadable(goods.mat);
+  const walls = makeWalls(M.iron, into, opts);
+
   type Slot = { m: THREE.Matrix4; c?: string };
   const lists: Record<string, Slot[]> = {};
   const put = (k: string, m: THREE.Matrix4, c?: string) => { (lists[k] ??= []).push({ m, c }); };
@@ -66,7 +76,7 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
   const GF = 3.35, FH = 2.95;
 
   /** Devanture en bois : soubassement, pilastres, vitrines, porte en retrait, bandeau à corniche, store. */
-  function shop(H: THREE.Matrix4, front: number, w: number, r: Rnd, awn: boolean) {
+  function shop(H: THREE.Matrix4, front: number, w: number, r: Rnd, r2: Rnd, awn: boolean) {
     const color = SHOPS[Math.floor(r() * SHOPS.length)], g = new Geo(), x = w / 2, z0 = front, name = Math.floor(r() * SHOP_NAMES.length);
     const top = 2.62, out = 0.12, sill = 0.58, dw = 0.95, left = r() < 0.5, dx = left ? -x + 0.3 + dw / 2 : x - 0.3 - dw / 2;
     // pilastres à base et chapiteau
@@ -85,7 +95,12 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
     const nM = Math.max(1, Math.round((b - a) / 1.35));
     for (let k = 0; k <= nM; k++) { const mx = a + ((b - a) * k) / nM; g.box(mx - 0.03, mx + 0.03, sill + 0.05, top, z0 - 0.05, zf, 'b'); }
     g.box(a, b, 2.16, 2.21, z0 - 0.04, zf - 0.012, 'blr'); g.box(a, b, top - 0.05, top, z0 - 0.05, zf, 'blr');
-    put('shopGlass', new THREE.Matrix4().multiplyMatrices(H, T((a + b) / 2, sill + 0.05, z0 + 0.012, 0, b - a, top - sill - 0.1, 1)));
+    put('clear', new THREE.Matrix4().multiplyMatrices(H, T((a + b) / 2, sill + 0.05, z0 + 0.012, 0, b - a, top - sill - 0.1, 1)));
+    // derrière la vitre : une niche de 75 cm avec son étalage, et la boutique au-delà
+    const deep = 0.75, yb = sill + 0.05, zb = z0 - deep;
+    g.quad([a, yb, z0], [b, yb, z0], [b, yb, zb], [a, yb, zb]); g.quad([a, yb, z0], [a, yb, zb], [a, top, zb], [a, top, z0]); g.quad([b, yb, zb], [b, yb, z0], [b, top, z0], [b, top, zb]); g.quad([a, top, zb], [b, top, zb], [b, top, z0], [a, top, z0]);
+    put('shopGlass', new THREE.Matrix4().multiplyMatrices(H, T((a + b) / 2, yb, zb, 0, b - a, top - yb, 1)));
+    goods.display(new THREE.Matrix4().multiplyMatrices(H, T(a, yb, z0 - 0.03)), TRADES[name], b - a, deep - 0.05, top - yb, r2);
     // porte vitrée, en retrait
     const zd = z0 - 0.32, e = dw / 2;
     g.quad([dx - e, 0, z0], [dx - e, 0, zd], [dx - e, top, zd], [dx - e, top, z0]); g.quad([dx + e, 0, zd], [dx + e, 0, z0], [dx + e, top, z0], [dx + e, top, zd]); g.quad([dx - e, top, zd], [dx + e, top, zd], [dx + e, top, z0], [dx - e, top, z0]);
@@ -115,7 +130,11 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
     }
   }
 
-  function house(cx: number, cz: number, w: number, d: number, floors: number, theta: number) {
+  /** `cover` : ce que le voisin cache des pignons gauche (-x) et droit (+x), en hauteur d'égout et montée de toit ; [0, 0] : pignon libre. */
+  function house(cx: number, cz: number, w: number, d: number, floors: number, theta: number, cover: [Cover, Cover]) {
+    let seed2 = Math.abs(Math.floor(cx * 3571 + cz * 27011 + d * 911)) % 2147483646 + 1;
+    const r2: Rnd = () => { seed2 = (seed2 * 16807) % 2147483647; return (seed2 - 1) / 2147483646; };
+    for (let i = 0; i < 4; i++) r2();
     let seed = Math.abs(Math.floor(cx * 7919 + cz * 104729 + w * 1301)) % 2147483646 + 1;
     const r: Rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
     for (let i = 0; i < 4; i++) r();
@@ -151,7 +170,7 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
       holesF.push([-sw / 2 + 0.1, sw / 2 - 0.1, 0, 3.0]);
       const p = new THREE.Vector3(0, 2.6, front + 0.52).applyMatrix4(H);
       const awn = r() < 0.6;
-      shop(H, front, sw, r, awn && !opts.noAwning(p.x, p.z));
+      shop(H, front, sw, r, r2, awn && !opts.noAwning(p.x, p.z));
     } else {
       const slot = Math.floor(r() * cols), dx = -x + sp * (slot + 0.5), m = at(T(dx, 0, front));
       put('door_trim', m); put('door_leaf', m, pick(DOORS)); put('door_iron', m); put('glass', new THREE.Matrix4().multiplyMatrices(m, T(0, 2.24, -DOOR.deep + 0.055, 0, 1, 0.24, 1)));
@@ -162,8 +181,6 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
     // ------------------------------------------------ murs et modénature
     const g = new Geo();
     pierced(g, -x, x, 0, top, front, holesF); pierced(g, -x, x, 0, top, front, holesB, true);
-    g.quad([x, 0, front], [x, 0, -front], [x, top, -front], [x, top, front], [[0, 0], [d, 0], [d, top], [0, top]]);
-    g.quad([-x, 0, -front], [-x, 0, front], [-x, top, front], [-x, top, -front], [[0, 0], [d, 0], [d, top], [0, top]]);
     const t = new Geo(), pl = new Geo();
     if (!isShop) {
       const dh = holesF[holesF.length - 1 - (cols - 1)];
@@ -172,7 +189,8 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
     }
     t.bar(PROFILES.band, -x, x, front, GF - 0.02); t.bar(PROFILES.band, -x, x, front, GF - 0.02);
     t.ring(r() < 0.5 ? PROFILES.cornice : PROFILES.cornice2, w - 0.02, d, top - 0.12);
-    if (r() < 0.4) {
+    const quoins = r() < 0.4;
+    if (quoins) {
       // chaînes d'angle en pierre, en besace
       for (const s of [-1, 1]) for (let k = 0, y = isShop ? GF + 0.25 : 0.6; y < top - 0.5; y += 0.36, k++) {
         const l = k % 2 ? 0.42 : 0.27; t.box(s < 0 ? -x : x - l, s < 0 ? -x + l : x, y, y + 0.335, front - 0.01, front + 0.028, 'b');
@@ -228,9 +246,9 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
     }
 
     // ------------------------------------------------ souches de cheminée, au droit des murs mitoyens
-    const stacks = 1 + Math.floor(r() * 2);
+    const stacks = 1 + Math.floor(r() * 2), flues: [number, number, number][] = [];
     for (let k = 0; k < stacks; k++) {
-      const sx = (k ? -1 : 1) * (x - 0.3), sz = (r() - 0.5) * front * 0.7, len = 0.8 + r() * 0.8, y1 = peak + 0.55 + r() * 0.5, y00 = y0 + 0.2, c = new Geo();
+      const sx = (k ? -1 : 1) * (x - 0.3), sz = (r() - 0.5) * front * 0.7, len = 0.8 + r() * 0.8, y1 = peak + 0.55 + r() * 0.5, y00 = y0 + 0.2, c = new Geo(); flues.push([k ? -1 : 1, sz, len]);
       c.box(-0.22, 0.22, y00, y1, -len / 2, len / 2, 'bd'); c.box(-0.22, 0.22, y00, y1, -len / 2, len / 2, 'frltd');
       c.move(T(sx, 0, sz)); into(r() < 0.65 ? M.brick : wall).add(c.move(H));
       const cap = new Geo(); cap.ring([[0, 0], [0.04, 0.02], [0.05, 0.08], [0, 0.12]], 0.44, len, y1 - 0.16); cap.ring([[0, 0], [0.07, 0.02], [0.07, 0.1], [0, 0.12]], 0.44, len, y1 - 0.02); cap.box(-0.24, 0.24, y1, y1 + 0.095, -len / 2 - 0.02, len / 2 + 0.02, 'd');
@@ -245,10 +263,62 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
       for (let i = 0; i < 7; i++) a.tube([[ax - 0.48 + i * 0.16, peak + 1.6, -0.24 + i * 0.012], [ax - 0.48 + i * 0.16, peak + 1.6, 0.24 - i * 0.012]], 0.007, 4);
       into(M.iron).add(a.move(H));
     }
+    // ------------------------------------------------ pignons
+    for (const s of [-1, 1] as const) {
+      const [eaves, rs] = cover[s < 0 ? 0 : 1], hid = eaves + rs, hidAt = (u: number) => eaves + rs * Math.max(0, 1 - Math.abs(u) / (d / 2)), L = T(s * x, 0, 0, (s * Math.PI) / 2), G = at(L), holes: [number, number, number, number][] = [], gw = new Geo(), gt2 = new Geo();
+      const free = hid === 0, span = top - hid, blind = free ? r2() < 0.22 : r2() < 0.6;
+      if (!blind) {
+        const n = d > 6.5 ? 2 : 1;
+        for (let f = free ? -1 : 0; f < floors; f++) for (let c = 0; c < n; c++) {
+          const u = n === 1 ? (r2() - 0.5) * 0.6 : (c ? 1 : -1) * d * 0.23, y = f < 0 ? 1.02 : GF + 0.72 + f * FH;
+          if ((!free && y < hidAt(Math.abs(u) - WIN.w / 2) + 0.3) || (f < 0 && r2() < 0.3)) continue;
+          const m = new THREE.Matrix4().multiplyMatrices(G, T(u, y, 0));
+          put(`win_${style}`, m); put(`frame_${style}`, m, frame); put('glass', m); holes.push([u - WIN.w / 2, u + WIN.w / 2, y, y + WIN.h]);
+          if (shut) { const o = WIN.w / 2 + 0.03, tilt = 0.05 + r2() * 0.1; put('shutter', new THREE.Matrix4().multiplyMatrices(m, T(o, 0.01, 0, -tilt)), shut); put('shutterL', new THREE.Matrix4().multiplyMatrices(m, T(-o, 0.01, 0, tilt)), shut); }
+        }
+      } else if (span > 0.8) {
+        // mur aveugle : conduits de cheminée en saillie, ancres aux planchers, réclame peinte ou lierre
+        let shown = 0;
+        for (const [side, sz, len] of flues) if (side === s) { shown = 1; gw.box(-s * sz - len / 2, -s * sz + len / 2, Math.max(0, hid - 2), top - 0.1, 0, 0.13, 'b'); }
+        for (let f = 0; f <= floors; f++) { const y = GF + f * FH - 0.15; if (y > hidAt(0.32 * d) + 0.5 && y < top - 0.4) for (const u of [-0.32, 0.32]) walls.tie(new THREE.Matrix4().multiplyMatrices(G, T(0, 0, 0.0)), u * d, y); }
+        const size = Math.min(d - 1.4, span - 1.5, 5.2);
+        if (!shown && size > 2.4) walls.mural(G, (['quincaillerie', 'garage', 'chapeaux'] as const)[Math.floor(r2() * 3)], 0, Math.max(hid + 0.6, top - 0.9 - size), size);
+        if (free) walls.ivy(G, -d / 2 + 0.05, -d / 2 + 0.05 + d * (0.35 + r2() * 0.3), 0, 3 + r2() * 3, r2);
+      }
+      pierced(gw, -d / 2, d / 2, 0, top, 0, holes);
+      if (free) {
+        pl.add(new Geo().bar(PROFILES.plinth, -d / 2, d / 2).move(L)); gt2.bar(PROFILES.band, -d / 2, d / 2, 0, GF - 0.02);
+        if (quoins) for (const e of [-1, 1]) for (let k = 0, y = 0.6; y < top - 0.5; y += 0.36, k++) { const l = k % 2 ? 0.27 : 0.42; gt2.box(e < 0 ? -d / 2 : d / 2 - l, e < 0 ? -d / 2 + l : d / 2, y, y + 0.335, -0.01, 0.028, 'b'); }
+      }
+      g.add(gw.move(L)); t.add(gt2.move(L));
+    }
     into(wall).add(g.move(H)); into(trim).add(t.move(H)); if (!pl.empty) into(M.plinth).add(pl.move(H));
   }
 
+  /**
+   * Murs latéraux et arrière des bâtiments qu'on visite : leurs modèles n'ont d'ouvertures que côté rue.
+   * On y pose, par-dessus, ce qu'un tel mur porte dans une vraie rue.
+   */
+  function dress(k: Footprint, side: 'left' | 'right' | 'back', what: { shutters?: { at: [number, number][]; color: string }; ties?: [number, number][]; mural?: [Mural, number, number, number]; ivy?: [number, number, number, number][]; posters?: [number, number]; service?: number; trellis?: [number, number, number, number][] }) {
+    const F = T(k.x, 0, k.z, k.theta), G = F.multiply(side === 'back' ? T(0, 0, -k.d / 2 - 0.012, Math.PI) : T((side === 'left' ? -1 : 1) * (k.w / 2 + 0.012), 0, 0, ((side === 'left' ? -1 : 1) * Math.PI) / 2));
+    let seed = Math.abs(Math.floor(k.x * 991 + k.z * 337 + side.length * 77)) + 11; const r: Rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    what.shutters?.at.forEach(([x, y]) => {
+      // volets fermés dans leur encadrement
+      const m = new THREE.Matrix4().multiplyMatrices(G, T(x, y, 0)), g = new Geo(), hw = WIN.w / 2, e = 0.13;
+      g.box(-hw - e, -hw, -0.02, WIN.h + e, 0, 0.05, 'b'); g.box(hw, hw + e, -0.02, WIN.h + e, 0, 0.05, 'b'); g.box(-hw - e, hw + e, WIN.h, WIN.h + e, 0, 0.055, 'b'); g.box(-hw - e - 0.04, hw + e + 0.04, -0.12, -0.01, 0, 0.11, 'b');
+      into(M.trims[0]).add(g.move(m));
+      put('shutter', new THREE.Matrix4().multiplyMatrices(m, T(0.004, 0.01, 0.012)), what.shutters!.color); put('shutterL', new THREE.Matrix4().multiplyMatrices(m, T(-0.004, 0.01, 0.012)), what.shutters!.color);
+    });
+    what.ties?.forEach(([x, y]) => walls.tie(G, x, y));
+    if (what.mural) walls.mural(G, ...what.mural);
+    if (what.posters) walls.posters(G, ...what.posters);
+    if (what.service !== undefined) walls.service(G, what.service);
+    what.trellis?.forEach((q) => { walls.trellis(G, ...q); walls.ivy(G, q[0] - 0.1, q[1] + 0.1, q[2] - 0.2, (q[3] - q[2]) * 1.15, r, 0.06); });
+    what.ivy?.forEach(([x0, x1, y0, h]) => walls.ivy(G, x0, x1, y0, h, r));
+  }
+
   function flush(scene: THREE.Object3D) {
+    goods.flush(scene); walls.flush(scene);
     merged.forEach((g, mat) => {
       if (g.empty) return;
       const mesh = new THREE.Mesh(g.build(), mat); mesh.castShadow = mat !== signMat; mesh.receiveShadow = true; scene.add(mesh);
@@ -263,6 +333,7 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
     pieces.rail = [railPiece(), M.iron, false];
     const d = doorPiece(); pieces.door_trim = [d.trim!, M.trims[0], false]; pieces.door_leaf = [d.leaf!, M.paint, false]; pieces.door_iron = [d.iron!, M.iron, false];
     pieces.shopGlass = [new Geo().quad([-0.5, 0, 0], [0.5, 0, 0], [0.5, 1, 0], [-0.5, 1, 0]).build(), M.shopGlass, false];
+    pieces.clear = [pieces.shopGlass[0], M.clear, false];
     const c = new THREE.Color();
     Object.entries(lists).forEach(([k, l]) => {
       const [geo, mat, cast] = pieces[k];
@@ -271,5 +342,5 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
       im.castShadow = cast; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
     });
   }
-  return { house, flush };
+  return { house, dress, flush, goods };
 }

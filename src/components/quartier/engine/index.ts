@@ -271,6 +271,7 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     else if (level === 4) { bloom.enabled = false; sun.shadow.map?.dispose(); sun.shadow.map = null; sun.shadow.mapSize.set(1024, 1024); }
   }
 
+  const vue: { quartierVue?: number[] } = new URLSearchParams(location.search).has('mesures') ? (window as unknown as { quartierVue?: number[] }) : {};
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
     const raw = Math.max(0, now - last);
@@ -305,6 +306,8 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     const targetRoll = reduceMotion || dt === 0 || fovKey > 44 ? 0 : clamp((dy / dt) * 0.05, -0.05, 0.05);
     roll += (targetRoll - roll) * (1 - Math.exp(-dt * 4));
     camera.rotateZ(roll);
+    // `?mesures` : point de vue libre, pour contrôler un mur ou un virage (voir docs/quartier.md)
+    if (vue.quartierVue?.length === 6) { const v = vue.quartierVue; camera.position.set(v[0], v[1], v[2]); camP.copy(camera.position); camera.lookAt(v[3], v[4], v[5]); }
 
     // champ : élargi dans les pièces et sur écran étroit (on n'y recule pas, on traverserait les murs)
     camera.fov = camera.aspect < 1 ? fovKey + (1 - camera.aspect) * 34 : fovKey;

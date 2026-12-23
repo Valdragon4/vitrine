@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LANES, Track } from './route';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Rnd } from './textures';
 import { parts, type Part } from './props';
@@ -21,11 +22,11 @@ export const CAR_TYPES = [
  * Tout avance avec `update(time, dt)` ; rien ne dépend du défilement.
  *
  * Circulation : les voitures font le tour du quartier, à droite de la chaussée,
- * une voie par sens. Les deux voies sont parallèles et ne se croisent jamais ;
- * sur sa voie, chaque voiture règle sa vitesse sur la distance qui la sépare
- * de celle qui la précède, mesurée le long de la route. Aucune collision ni
- * aucun blocage n'est donc possible, par construction (vérifié en simulation
- * sur dix minutes). Les traverses ont leurs voitures garées le long du trottoir.
+ * une voie par sens. Sur sa voie, chaque voiture règle sa vitesse sur la distance
+ * qui la sépare de celle qui la précède. Les virages (route.ts) sont ceux d'une
+ * vraie voiture ; on ralentit avant, et deux voitures ne se croisent pas dans un
+ * angle (`yieldAt`). Vérifié en simulation : ni contact, ni blocage, ni trottoir
+ * mordu. Les traverses ont leurs voitures garées le long du trottoir.
  *
  * Essayé puis écarté : des boucles par les traverses, avec réservation des
  * carrefours. Les insertions après un virage se détectaient trop tard, et le
@@ -66,26 +67,23 @@ export function walkways(): Route[] {
   const lane = (o: number, dir: 1 | -1): Route => { const c = loop(X0, Z0, X1, Z1, o); return { c, len: c.getLength(), dir }; };
   return [lane(3.32, 1), lane(4.14, -1)];
 }
-interface Vehicle { id: number; r: Route; d: number; v: number; v0: number; half: number; pos: THREE.Vector3; head: THREE.Vector3; spin: number; steer: number; pitch: number; type: number }
+interface Vehicle { id: number; r: Track; d: number; v: number; v0: number; half: number; pos: THREE.Vector3; head: THREE.Vector3; spin: number; steer: number; pitch: number; roll: number; lean: number; type: number }
 
 export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture, chimney: THREE.Object3D, quality: 'high' | 'low') {
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
   const high = quality === 'high';
 
   // ---------------------------------------------------------------- itinéraires (on roule à droite)
-  // Le sens +1 de la boucle prend la voie intérieure (décalage -1,5), le sens -1 l'extérieure.
-  const route = (dir: 1 | -1): Route => {
-    const c = loop(X0, Z0, X1, Z1, dir > 0 ? -1.5 : 1.5);
-    return { c, len: c.getLength(), dir };
-  };
-  const lanes = [route(1), route(-1)];
-  const perLane = high ? 6 : 3;
+  // Le sens +1 prend la voie intérieure, le sens -1 l'extérieure (virages : route.ts).
+  const lane = (l: { off: number; radius: number; ramp: number }, side: 1 | -1, dir: 1 | -1) => new Track(X0 - side * l.off, Z0 - side * l.off, X1 + side * l.off, Z1 + side * l.off, l, dir);
+  const lanes = [lane(LANES.inner, -1, 1), lane(LANES.outer, 1, -1)];
+  const perLane = high ? 5 : 3;
   const vehicles: Vehicle[] = [];
   let id = 0;
   lanes.forEach((r) => {
     for (let i = 0; i < perLane; i++) {
       const type = [0, 1, 0, 2, 1, 3][id % 6];
-      vehicles.push({ id: id++, r, d: (i / perLane) * r.len + rnd() * 4, v: 0, v0: 5.2 + rnd() * 1.6, half: CAR_TYPES[type].L / 2, pos: V(0, 0, 0), head: V(0, 0, 1), spin: 0, steer: 0, pitch: 0, type });
+      vehicles.push({ id: id++, r, d: (i / perLane) * r.len + rnd() * 4, v: 0, v0: 5.2 + rnd() * 1.6, half: CAR_TYPES[type].L / 2, pos: V(0, 0, 0), head: V(0, 0, 1), spin: 0, steer: 0, pitch: 0, roll: 0, lean: 0, type });
     }
   });
   // voitures garées sur les traverses (x, z, cap), du côté droit de leur sens
@@ -130,29 +128,15 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     tails: [-1, 1].map((s) => new THREE.Matrix4().makeTranslation(s * W * 0.32, 0.76, -L / 2 - 0.01)),
   };
 
-  const tmp = V(0, 0, 0), probe = V(0, 0, 0);
+  const probe = V(0, 0, 0);
   const UP = V(0, 1, 0);
-  const pointAt = (o: Vehicle, ahead: number, out: THREE.Vector3, tan?: THREE.Vector3) => {
-    const a = o.r.dir > 0 ? o.d + ahead : o.r.len - o.d - ahead;
-    const u = (((a / o.r.len) % 1) + 1) % 1;
-    o.r.c.getPointAt(u, out);
-    if (tan) { o.r.c.getTangentAt(u, tan); if (o.r.dir < 0) tan.negate(); tan.y = 0; tan.normalize(); }
-    return out;
-  };
-  // Les deux essieux suivent la route : la caisse s'oriente de l'un à l'autre, et les roues avant
-  // braquent vers la route qu'elles prennent (avant, la caisse pivotait autour de son centre).
-  const axF = V(0, 0, 0), axR = V(0, 0, 0), tanF = V(0, 0, 0);
+  // L'essieu arrière suit la voie, la caisse est dans son axe, l'avant et le braquage s'en déduisent.
   const place = (o: Vehicle) => {
-    const h = CAR_TYPES[o.type].wb / 2;
-    pointAt(o, -h, axR); pointAt(o, h, axF, tanF);
-    o.pos.copy(axR).add(axF).multiplyScalar(0.5);
-    o.head.copy(axF).sub(axR).normalize();
-    o.steer = Math.atan2(o.head.z * tanF.x - o.head.x * tanF.z, o.head.dot(tanF));
-  };
-  /** Vitesse voulue en virage : on ralentit quand la route tourne dans les mètres qui viennent. */
-  const curveSpeed = (o: Vehicle) => {
-    pointAt(o, 6, probe, tmp);
-    return tmp.dot(o.head) < 0.95 ? o.v0 * 0.55 : o.v0;
+    const wb = CAR_TYPES[o.type].wb, k = o.r.at(o.d - wb / 2, o.pos, o.head);
+    o.pos.addScaledVector(o.head, wb / 2);
+    o.steer = -Math.atan(wb * k);
+    // la caisse penche vers l'extérieur du virage
+    o.lean = o.v * o.v * k * 0.011;
   };
   /** Ce qui se trouve sur la chaussée (Lucie qui traverse, la caméra) : on s'arrête avant, comme pour un piéton. */
   let blockers: { x: number; z: number }[] = [];
@@ -161,29 +145,58 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     for (const b of blockers) {
       if ((b.x - i.pos.x) ** 2 + (b.z - i.pos.z) ** 2 > 324) continue;
       for (let a = i.half + 0.4; a < i.half + 13; a += 0.9) {
-        pointAt(i, a, probe);
+        i.r.at(i.d + a, probe);
         if ((b.x - probe.x) ** 2 + (b.z - probe.z) ** 2 < 1.5) { gap = Math.min(gap, a - i.half - 0.9); break; }
       }
     }
     return gap;
   };
+  /**
+   * Aux angles, une voiture qui tourne balaie large : deux voitures ne s'y croisent pas. Chaque angle
+   * se réserve : on y entre si personne ne le tient dans l'autre sens, et s'il reste assez de place
+   * jusqu'à l'angle suivant pour en ressortir (sans quoi deux files se bloqueraient l'une l'autre).
+   * Rend la distance jusqu'au point d'arrêt, avant le passage piéton.
+   */
+  const held = [0, 1, 2, 3].map(() => new Set<Vehicle>());
+  const cornerStop = (i: Vehicle): number => {
+    const L = i.r.len;
+    const past = (k: number) => (((i.d + i.half - (i.r.turns[k][0] - 1.3)) % L) + L) % L; // avancée du nez depuis la ligne d'arrêt
+    // d'abord rendre l'angle qu'on a quitté, même si l'on attend déjà au suivant
+    for (let k = 0; k < 4; k++) if (held[k].has(i) && past(k) > i.r.turns[k][1] - i.r.turns[k][0] + 2 * i.half + 1 && L - past(k) > 14) held[k].delete(i);
+    for (let k = 0; k < 4; k++) {
+      if (held[k].has(i)) continue;
+      const [a, b] = i.r.turns[k], into = past(k);
+      const to = L - into;
+      if (to > 14 || to > (i.v * i.v) / 4 + 1.5) { if (to < 14) return to; continue; }
+      const span = Math.min(...i.r.turns.map(([n]) => (((n - b) % L) + L) % L)); // jusqu'à l'angle suivant
+      let room = span - 2 * i.half - 1.5, free = true;
+      for (const j of vehicles) if (j !== i && j.r === i.r && (((j.d - a) % L) + L) % L < b - a + span) room -= 2 * j.half + 1.5;
+      for (const j of held[k]) if (j.r !== i.r) free = false;
+      if (!free || room < 0) return to;
+      held[k].add(i);
+    }
+    return Infinity;
+  };
   function drive(dt: number) {
     for (const o of vehicles) place(o);
     for (const i of vehicles) {
-      let gap = blocked(i);
+      let gap = Infinity;
       for (const j of vehicles) {
         if (j === i || j.r !== i.r) continue;
         const ds = (((j.d - i.d) % i.r.len) + i.r.len) % i.r.len;
         gap = Math.min(gap, ds - i.half - j.half);
       }
+      gap = Math.min(gap, blocked(i), cornerStop(i) + 1.1);
       // vitesse qui permet encore de s'arrêter avant la voiture de devant
-      const safe = Math.sqrt(2 * 6 * Math.max(0, gap - 1.2));
-      const want = Math.min(curveSpeed(i), safe);
+      const room = Math.max(0, gap - 1.2), safe = Math.sqrt(2 * 6 * room);
+      // d'ordinaire on freine bien plus doucement
+      const want = Math.min(i.v0, i.r.speed(i.d), Math.sqrt(2 * 2.4 * room));
       i.v += THREE.MathUtils.clamp(want - i.v, -9 * dt, 2.2 * dt);
       const was = i.v;
       if (i.v > safe) i.v = safe;
       // la caisse plonge au freinage, se cabre à l'accélération
       const acc = THREE.MathUtils.clamp(want - was, -4, 2.2);
+      i.roll += (i.lean - i.roll) * Math.min(1, dt * 5);
       i.pitch += (acc * 0.0035 - i.pitch) * Math.min(1, dt * 4);
     }
     for (const o of vehicles) { o.d = (o.d + o.v * dt) % o.r.len; o.spin += (o.v * dt) / CAR_TYPES[o.type].r; }
@@ -224,7 +237,7 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
       if (models) {
         const type = i < n ? (o as Vehicle).type : parkedTypes[i - n];
         const t = CAR_TYPES[type], slot = models.slot[i];
-        WQ.copy(M); if (i < n) WQ.multiply(P.makeRotationX(-(o as Vehicle).pitch)); WQ.multiply(FIX);
+        WQ.copy(M); if (i < n) WQ.multiply(P.makeRotationX(-(o as Vehicle).pitch)).multiply(P.makeRotationZ(-(o as Vehicle).roll)); WQ.multiply(FIX);
         for (const { part, im } of models.byType[type]) im.setMatrixAt(slot, P.multiplyMatrices(WQ, part.local));
         [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([sx, sz], k) => {
           WP.makeTranslation(sx * (t.W / 2 - 0.115), t.r, sz * t.wb / 2).premultiply(M);
@@ -434,5 +447,5 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
   }
   /** Nuages : la couleur du ciel les teinte, la nuit les efface. */
   const tintClouds = (c: THREE.Color, opacity: number) => { for (const k of clouds) { k.s.material.color.copy(c); k.s.material.opacity = opacity; } };
-  return { update, adoptCars, adoptPeople, tintClouds, setLights };
+  return { vehicles, update, adoptCars, adoptPeople, tintClouds, setLights };
 }

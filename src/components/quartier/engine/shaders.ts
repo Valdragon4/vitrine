@@ -21,6 +21,8 @@ export interface ShaderPatch {
   weather?: { value: THREE.Vector4 };
   /** `night` : 0 le jour, 1 la nuit (partagé) ; `shop` : 1 pour une vitrine */
   interior?: { night: { value: number }; shop: { value: number } };
+  /** étalage de vitrine : éclairé d'en haut par ses spots, faiblement le jour, franchement le soir */
+  glow?: { night: { value: number } };
 }
 
 const patches = new WeakMap<THREE.Material, ShaderPatch>();
@@ -161,10 +163,19 @@ void main() {`).replace('#include <project_vertex>', `#include <project_vertex>
   // verre ancien : légèrement ondulé, et jamais tout à fait d'aplomb
   normal = normalize( normal + 0.012 * vec3( sin( vRoomP.y * 9.0 + vRoomSeed * 40.0 ), sin( vRoomP.x * 7.0 + vRoomSeed * 70.0 ), 0.0 ) + 0.03 * vec3( fract( vRoomSeed * 19.0 ) - 0.5, fract( vRoomSeed * 29.0 ) - 0.5, 0.0 ) );`);
     }
+    if (p.glow) {
+      shader.uniforms.glowNight = p.glow.night;
+      decl += 'uniform float glowNight;\n';
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', `{
+    float up = inverseTransformDirection( normal, viewMatrix ).y;
+    totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.8, 0.56 ) * ( 0.5 + 0.5 * up ) * ( 0.16 + 0.85 * smoothstep( 0.02, 0.3, glowNight ) );
+  }
+#include <lights_fragment_begin>`);
+    }
     shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${decl}void main() {`);
   };
   // un programme par combinaison de retouches, partagé par toutes les matières qui l'ont (valeurs en uniformes)
-  const key = `quartier:${p.grain ? 'grain' : ''}${p.weather ? 'weather' : ''}${p.interior ? 'interior' : ''}`;
+  const key = `quartier:${p.grain ? 'grain' : ''}${p.weather ? 'weather' : ''}${p.interior ? 'interior' : ''}${p.glow ? 'glow' : ''}`;
   m.customProgramCacheKey = () => key;
   m.needsUpdate = true;
 }
