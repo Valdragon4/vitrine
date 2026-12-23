@@ -371,7 +371,7 @@ def car(name, t):
         obj(build, name + '_retro')
     # essuie-glaces et antenne
     for s in (-0.42, 0.12):
-        a, _, _ = ringpt(0.03, 0); 
+        a, _, _ = ringpt(0.03, 0)
         obj(lambda b2: box(b2, Vector((cab['front'][0] + 0.055, s + 0.15, curve(t['top'], cab['front'][0]) + 0.03)), (0.02, 0.56, 0.012), tr), name + '_essuie')
     bpy.ops.object.select_all(action='DESELECT')
     for o in parts:

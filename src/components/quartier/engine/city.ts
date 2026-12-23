@@ -306,8 +306,12 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   // arrêt de bus, rue du Four : un poteau au bord du trottoir de la boulangerie (un abri barrerait
   // le passage). Côté nord, il était sur le trajet de la caméra, qui le traversait vers s = 1,9.
   batch.add(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 8), M.iron, place(-17, 1.4, 12.8));
-  const busSign = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: plateTexture('BUS', '#13306f', 320, 160, 96), transparent: true, side: THREE.DoubleSide, toneMapped: false }));
-  busSign.position.set(-17, 2.55, 12.8); busSign.rotation.y = Math.PI / 2; scene.add(busSign);
+  const busM = new THREE.MeshBasicMaterial({ map: plateTexture('BUS', '#13306f', 320, 160, 96), transparent: true, toneMapped: false });
+  // une face de chaque côté du poteau : vue de dos, une plaque double face se lirait à l'envers
+  [1, -1].forEach((side) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3), busM);
+    m.position.set(-17 + side * 0.05, 2.5, 12.8); m.rotation.y = (side * Math.PI) / 2; scene.add(m);
+  });
 
   // ---------------------------------------------------------------- remplissage
   const footprints: Footprint[] = [];
