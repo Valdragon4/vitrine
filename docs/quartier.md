@@ -125,7 +125,9 @@ s'allument avec le soir.
 - L'occlusion ambiante ignore les feuillages découpés : sa passe de normales ne
   connaît pas l'alpha et chaque arbre y comptait pour un rectangle.
 - Vitrines (`goods.ts`) : un étalage modélisé par métier, tiré de l'enseigne, dans une
-  niche de 75 cm derrière une vraie vitre ; au-delà, la pièce en trompe-l'œil.
+  niche de 75 cm derrière une vraie vitre ; au-delà, `room` meuble la boutique (rayons,
+  comptoir, sol et murs du métier). `ORDER` (`houses.ts`) répartit les métiers sans
+  doublon. `?mesures` liste les boutiques et leur place.
 - Murs sans ouverture (`walls.ts`) : pignons percés de fenêtres quand rien ne les
   cache, sinon conduits, ancres, réclames peintes (inventées) ou lierre. `dress`
   (`houses.ts`) habille de même les bâtiments qu'on visite.

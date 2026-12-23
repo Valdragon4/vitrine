@@ -559,6 +559,7 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
         const g = m.geometry, t = ((g.index?.count ?? g.getAttribute('position').count) / 3) * (m.isInstancedMesh ? m.count : 1);
         rows.push({ objet: `${(m.material as THREE.Material).name || m.name || m.type} ${m.isInstancedMesh ? `×${m.count}` : ''}`, triangles: Math.round(t), ombre: m.castShadow });
       });
+      console.warn('BOUTIQUES ' + city.shops.map((b) => `${b.trade} ${b.at.toArray().map((v) => v.toFixed(1))} ${b.out.toArray().map((v) => v.toFixed(0))}`).join(' ; '));
       console.warn('EMPRISES ' + JSON.stringify(city.footprints.map((f) => f.map((v) => Math.round(v * 100) / 100))));
       console.warn('MESURES ' + JSON.stringify(rows.sort((a, b) => b.triangles - a.triangles).slice(0, 24)));
     }

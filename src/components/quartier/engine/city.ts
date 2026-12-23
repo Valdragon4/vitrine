@@ -59,6 +59,7 @@ export interface City {
   farLamps: { x: number; z: number }[];
   /** Emprises des maisons (x0, z0, x1, z1, hauteur) : contrôle des trajets de caméra. */
   footprints: Footprint[];
+  shops: { trade: string; at: THREE.Vector3; out: THREE.Vector3 }[];
 }
 
 type Mat = THREE.MeshStandardMaterial;
@@ -130,8 +131,6 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   const night = { value: 0 };
   const glassMat = plain('#0a0d0f', { roughness: 0.05, metalness: 0, envMapIntensity: 1.15 });
   patchShader(glassMat, { interior: { night, shop: { value: 0 } } });
-  const shopGlassMat = plain('#0a0d0f', { roughness: 0.04, metalness: 0, envMapIntensity: 1 });
-  patchShader(shopGlassMat, { interior: { night, shop: { value: 1 } } });
   // vitre des devantures : presque invisible de face, elle ne montre que ses reflets
   const shopFront = new THREE.MeshPhysicalMaterial({ color: '#dfe8ea', roughness: 0.03, metalness: 0, transparent: true, opacity: 0.1, depthWrite: false, envMapIntensity: 1.1 });
   const paintMat = plain('#ffffff', { roughness: 0.5 });
@@ -243,7 +242,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   // ---------------------------------------------------------------- immeubles
   const houses = makeHouses({
     walls, brick: bricks[0], trims, plinth: M.plinth, tiles: M.tiles, slate: M.slate, zinc: M.zinc, terracotta: M.terracotta,
-    iron: M.iron, paint: paintMat, glass: glassMat, shopGlass: shopGlassMat, clear: shopFront,
+    iron: M.iron, paint: paintMat, glass: glassMat, clear: shopFront,
   }, { night, high: quality === 'high', fabric, fadable: (m) => fade.push(m), noAwning: underCamera });
   const { house, dress } = houses;
   const bakerWood = plain('#4a3020', { roughness: 0.6 }, true);
@@ -484,7 +483,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
   // sur le trottoir, face au passage, sans entrer dans les façades (à 4,6 m de l'axe)
   plate('Rue du Four', 1.5, -20.6, 2.9, 19.75, -Math.PI / 2 + 0.25);
   plate('Avenue des Sports', 1.5, 23.72, 2.9, 12.4, -0.2);
-  plate('Rue des Associations', 1.5, 16.2, 2.9, -19.75, Math.PI / 2 - 0.2);
+  plate('Rue des Associations', 1.5, 13.55, 2.9, -19.75, Math.PI / 2 - 0.2);
   plate('Place du Marché', 3, -12, 3.5, -29.8, 0);
   plate('Salle des machines', 2.2, -5.6, 1.9, -27.1, 0, '#0f3a2e');
 
@@ -559,7 +558,7 @@ export function buildCity(scene: THREE.Scene, tex: Textures, rnd: Rnd, quality: 
     racks,
     roomLights,
     anim: { jet, ripple, jib, load },
-    farLamps, footprints,
+    farLamps, footprints, shops: houses.shops,
     night(k) {
       night.value = k;
       farNight(k);

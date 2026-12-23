@@ -25,7 +25,7 @@ export interface HouseMats {
   iron: THREE.Material;
   /** peinture des menuiseries, blanche : la couleur vient de chaque instance */
   paint: THREE.Material;
-  glass: THREE.Material; shopGlass: THREE.Material;
+  glass: THREE.Material;
   /** vraie vitre des devantures : on voit l'étalage au travers */
   clear: THREE.Material;
 }
@@ -35,6 +35,8 @@ const FRAMES = ['#ece8de', '#ece8de', '#e2dccd', '#cfd2cc', '#8a8f8c'];
 const DOORS = ['#2f4a44', '#5a2a26', '#27384a', '#6b4a2e', '#3a3a38', '#7a8a86', '#8a6a3a'];
 const SHOPS = ['#23404a', '#5b2a2a', '#2f5548', '#38383a', '#1d3560', '#6d5238', '#7c8b84', '#8d3b2f'];
 export const SHOP_NAMES = ['Fleurs', 'Librairie', 'Café de la Place', 'Pharmacie', 'Coiffure', 'Fromagerie', 'Primeur', 'Cordonnerie'];
+/** Les métiers, dans l'ordre où les boutiques se posent : aucun ne revient avant que tous soient passés. */
+const ORDER = [3, 0, 2, 5, 6, 7, 1, 4];
 const FONTS = ['600 88px Georgia, serif', 'italic 600 84px Georgia, serif', '600 84px "Barlow Condensed", sans-serif'];
 
 function signs(): { map: THREE.Texture } {
@@ -66,6 +68,8 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
   const signMat = new THREE.MeshStandardMaterial({ map: signs().map, transparent: true, alphaTest: 0.25, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1 });
 
   const goods = makeGoods(opts.night, opts.high); opts.fadable(goods.mat);
+  /** Où sont les boutiques (contrôle : `?mesures`). */
+  const shops: { trade: string; at: THREE.Vector3; out: THREE.Vector3 }[] = [];
   const walls = makeWalls(M.iron, into, opts);
 
   type Slot = { m: THREE.Matrix4; c?: string };
@@ -77,7 +81,7 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
 
   /** Devanture en bois : soubassement, pilastres, vitrines, porte en retrait, bandeau à corniche, store. */
   function shop(H: THREE.Matrix4, front: number, w: number, r: Rnd, r2: Rnd, awn: boolean) {
-    const color = SHOPS[Math.floor(r() * SHOPS.length)], g = new Geo(), x = w / 2, z0 = front, name = Math.floor(r() * SHOP_NAMES.length);
+    const color = SHOPS[Math.floor(r() * SHOPS.length)], g = new Geo(), x = w / 2, z0 = front, name = (r(), ORDER[shops.length % ORDER.length]);
     const top = 2.62, out = 0.12, sill = 0.58, dw = 0.95, left = r() < 0.5, dx = left ? -x + 0.3 + dw / 2 : x - 0.3 - dw / 2;
     // pilastres à base et chapiteau
     for (const px of [-x + 0.12, x - 0.12]) {
@@ -96,11 +100,14 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
     for (let k = 0; k <= nM; k++) { const mx = a + ((b - a) * k) / nM; g.box(mx - 0.03, mx + 0.03, sill + 0.05, top, z0 - 0.05, zf, 'b'); }
     g.box(a, b, 2.16, 2.21, z0 - 0.04, zf - 0.012, 'blr'); g.box(a, b, top - 0.05, top, z0 - 0.05, zf, 'blr');
     put('clear', new THREE.Matrix4().multiplyMatrices(H, T((a + b) / 2, sill + 0.05, z0 + 0.012, 0, b - a, top - sill - 0.1, 1)));
-    // derrière la vitre : une niche de 75 cm avec son étalage, et la boutique au-delà
+    // derrière la vitre : une niche de 75 cm avec son étalage, ouverte sur la boutique
     const deep = 0.75, yb = sill + 0.05, zb = z0 - deep;
     g.quad([a, yb, z0], [b, yb, z0], [b, yb, zb], [a, yb, zb]); g.quad([a, yb, z0], [a, yb, zb], [a, top, zb], [a, top, z0]); g.quad([b, yb, zb], [b, yb, z0], [b, top, z0], [b, top, zb]); g.quad([a, top, zb], [b, top, zb], [b, top, z0], [a, top, z0]);
-    put('shopGlass', new THREE.Matrix4().multiplyMatrices(H, T((a + b) / 2, yb, zb, 0, b - a, top - yb, 1)));
+    // dos de l'étalage : soubassement, retombée du plafond et cloison côté porte, vus depuis la boutique
+    g.box(a, b, 0, yb + 0.06, zb - 0.03, zb); g.box(-x + 0.14, x - 0.14, top, 3.0, z0 - 0.4, z0 - 0.33); g.box(left ? a - 0.04 : b, left ? a : b + 0.04, 0, top, zb, z0);
     goods.display(new THREE.Matrix4().multiplyMatrices(H, T(a, yb, z0 - 0.03)), TRADES[name], b - a, deep - 0.05, top - yb, r2);
+    shops.push({ trade: TRADES[name], at: new THREE.Vector3(0, 1.6, z0).applyMatrix4(H), out: new THREE.Vector3(0, 0, 1).transformDirection(H) });
+    goods.room(new THREE.Matrix4().multiplyMatrices(H, T(-x + 0.14, 0.03, z0 - 0.33)), TRADES[name], w - 0.28, 3.3, 2.94, r2);
     // porte vitrée, en retrait
     const zd = z0 - 0.32, e = dw / 2;
     g.quad([dx - e, 0, z0], [dx - e, 0, zd], [dx - e, top, zd], [dx - e, top, z0]); g.quad([dx + e, 0, zd], [dx + e, 0, z0], [dx + e, top, z0], [dx + e, top, zd]); g.quad([dx - e, top, zd], [dx + e, top, zd], [dx + e, top, z0], [dx - e, top, z0]);
@@ -108,7 +115,7 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
     g.box(dx - e + 0.09, dx + e - 0.09, 0.03, 0.7, zd - 0.04, zd + 0.02, 'blr'); g.box(dx - e, dx + e, 2.12, 2.24, zd - 0.04, zd + 0.02, 'b'); g.box(dx - e + 0.2, dx + e - 0.2, 0.16, 0.57, zd + 0.02, zd + 0.035, 'b');
     g.box(dx - e, dx + e, top - 0.05, top, zd - 0.04, zd + 0.02, 'b');
     into(M.iron).add(new Geo().box(dx + (left ? e - 0.13 : -e + 0.1), dx + (left ? e - 0.1 : -e + 0.13), 0.95, 1.35, zd + 0.045, zd + 0.07).move(H));
-    put('shopGlass', new THREE.Matrix4().multiplyMatrices(H, T(dx, 0.7, zd, 0, dw - 0.18, top - 0.75, 1)));
+    put('clear', new THREE.Matrix4().multiplyMatrices(H, T(dx, 0.7, zd, 0, dw - 0.18, top - 0.75, 1)));
     into(M.plinth).add(new Geo().box(dx - e, dx + e, 0, 0.03, zd, z0 + 0.06, 'bd').move(H));
     into(paintOf(color)).add(g.move(H));
     // enseigne peinte : une bande de l'atlas
@@ -332,8 +339,7 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
     pieces.shutter = [sh, M.paint, false]; pieces.shutterL = [shL, M.paint, false];
     pieces.rail = [railPiece(), M.iron, false];
     const d = doorPiece(); pieces.door_trim = [d.trim!, M.trims[0], false]; pieces.door_leaf = [d.leaf!, M.paint, false]; pieces.door_iron = [d.iron!, M.iron, false];
-    pieces.shopGlass = [new Geo().quad([-0.5, 0, 0], [0.5, 0, 0], [0.5, 1, 0], [-0.5, 1, 0]).build(), M.shopGlass, false];
-    pieces.clear = [pieces.shopGlass[0], M.clear, false];
+    pieces.clear = [new Geo().quad([-0.5, 0, 0], [0.5, 0, 0], [0.5, 1, 0], [-0.5, 1, 0]).build(), M.clear, false];
     const c = new THREE.Color();
     Object.entries(lists).forEach(([k, l]) => {
       const [geo, mat, cast] = pieces[k];
@@ -342,5 +348,5 @@ export function makeHouses(M: HouseMats, opts: { high: boolean; fabric: THREE.Ma
       im.castShadow = cast; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
     });
   }
-  return { house, dress, flush, goods };
+  return { house, dress, flush, goods, shops };
 }
