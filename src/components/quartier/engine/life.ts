@@ -39,14 +39,16 @@ const X0 = -24, X1 = 20, Z0 = -16, Z1 = 16, XM = -2, ZM = 0;
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /** Boucle autour du rectangle [x0, x1] × [z0, z1], arrondie aux virages, décalée de `o` vers l'extérieur. */
-function loop(x0: number, z0: number, x1: number, z1: number, o: number): THREE.CatmullRomCurve3 {
-  const r = 3.4, a = [x0 - o, z0 - o], b = [x1 + o, z1 + o];
-  const P = [[a[0] + r, a[1]], [b[0] - r, a[1]], [b[0], a[1] + r], [b[0], b[1] - r], [b[0] - r, b[1]], [a[0] + r, b[1]], [a[0], b[1] - r], [a[0], a[1] + r]].map((p) => V(p[0], 0, p[1]));
+function loop(x0: number, z0: number, x1: number, z1: number, o: number, r: number): THREE.CatmullRomCurve3 {
   const out: THREE.Vector3[] = [];
-  P.forEach((p, i) => {
-    const q = P[(i + 1) % P.length];
-    out.push(p);
-    if (i % 2 === 0) { out.push(p.clone().lerp(q, 0.33)); out.push(p.clone().lerp(q, 0.66)); }
+  // quarts de cercle échantillonnés, et des points de part et d'autre : la courbe ne déborde pas de l'arrondi
+  const C = [[x1 + o - r, z0 - o + r], [x1 + o - r, z1 + o - r], [x0 - o + r, z1 + o - r], [x0 - o + r, z0 - o + r]];
+  C.forEach(([cx, cz], k) => {
+    const at = (a: number, along: number) => out.push(V(cx + r * Math.cos(a) - along * Math.sin(a), 0, cz + r * Math.sin(a) + along * Math.cos(a)));
+    const a0 = ((k - 1) * Math.PI) / 2;
+    at(a0, -2); at(a0, -0.4);
+    for (let i = 0; i <= 6; i++) at(a0 + (i / 6) * (Math.PI / 2), 0);
+    at(a0 + Math.PI / 2, 0.4); at(a0 + Math.PI / 2, 2);
   });
   return new THREE.CatmullRomCurve3(out, true, 'centripetal');
 }
@@ -64,8 +66,9 @@ interface Route { c: THREE.CatmullRomCurve3; len: number; dir: 1 | -1 }
  * notification) : aucun marcheur ne les traverse ni ne frôle leurs vitrines.
  */
 export function walkways(): Route[] {
-  const lane = (o: number, dir: 1 | -1): Route => { const c = loop(X0, Z0, X1, Z1, o); return { c, len: c.getLength(), dir }; };
-  return [lane(3.32, 1), lane(4.14, -1)];
+  // angles serrés : le trottoir extérieur tourne à angle droit, un arrondi plus large passerait sur la chaussée
+  const lane = (o: number, dir: 1 | -1, r: number): Route => { const c = loop(X0, Z0, X1, Z1, o, r); return { c, len: c.getLength(), dir }; };
+  return [lane(3.32, 1, 0.4), lane(4.14, -1, 1.2)];
 }
 interface Vehicle { id: number; r: Track; d: number; v: number; v0: number; half: number; pos: THREE.Vector3; head: THREE.Vector3; spin: number; steer: number; pitch: number; roll: number; lean: number; type: number }
 
