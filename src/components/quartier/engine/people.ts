@@ -27,13 +27,15 @@ const PARENT_LIMB: Partial<Record<Limb, Limb>> = { lowerarm_l: 'upperarm_l', low
  */
 export interface Grip { dir: THREE.Vector3; palm: THREE.Vector3; curl: number }
 
-export type Pose = Partial<Record<Limb, THREE.Vector3>> & { headPitch?: number; hand_l?: Grip; hand_r?: Grip };
+export type Pose = Partial<Record<Limb, THREE.Vector3>> & { headPitch?: number; foot_l?: number; foot_r?: number; hand_l?: Grip; hand_r?: Grip };
 
 export interface Body {
   root: THREE.Object3D;
   mesh: THREE.SkinnedMesh;
   /** Hauteur des hanches au repos (pour asseoir le personnage). */
   hipY: number;
+  /** Jambes au repos : hanche, cuisse, tibia, hauteur de la cheville. */
+  leg: { l: THREE.Vector3; r: THREE.Vector3; l1: number; l2: number; ankle: number };
   /** Hauteur du sommet du crâne au repos (pour y poser un chapeau). */
   headTop: number;
   pose(p: Pose): void;
@@ -110,6 +112,11 @@ export function makeBody(template: THREE.Object3D): Body {
     return { shoulder: s, l1: e.distanceTo(s), l2: h.distanceTo(e) };
   };
   const arms = { l: arm('l'), r: arm('r') };
+  remember('foot_l'); remember('foot_r');
+  const legs = (() => {
+    const h = pos(bones.get('thigh_l')!), k = pos(bones.get('calf_l')!), a = pos(bones.get('foot_l')!);
+    return { l: h, r: pos(bones.get('thigh_r')!), l1: k.distanceTo(h), l2: a.distanceTo(k), ankle: a.y };
+  })();
   // mains au repos : direction des doigts, normale de la paume (mesurée sur l'index et l'auriculaire)
   const hand = (side: 'l' | 'r') => {
     const h = pos(bones.get(`hand_${side}`)!), m = pos(bones.get(`middle_01_${side}`)!);
@@ -177,7 +184,7 @@ export function makeBody(template: THREE.Object3D): Body {
   /** Rotation déjà appliquée à chaque os (repère du personnage), pour ses enfants. */
   const applied = new Map<string, THREE.Quaternion>();
   return {
-    root, mesh: mesh as THREE.SkinnedMesh, hipY, headTop,
+    root, mesh: mesh as THREE.SkinnedMesh, hipY, headTop, leg: legs,
     reach(side, target, pole, p) {
       // deux os : coude sur le cercle d'intersection des deux sphères, du côté de `pole`
       const { shoulder, l1, l2 } = arms[side];
@@ -214,6 +221,14 @@ export function makeBody(template: THREE.Object3D): Body {
         const parentNow = q2.copy(r.parentWorld); if (up) parentNow.premultiply(up);
         r.bone.quaternion.copy(parentNow.invert()).multiply(total).multiply(r.world);
       }
+      // pied : à plat quand il porte, talon levé à la poussée, pointe levée avant l'appui
+      for (const sd of ['l', 'r'] as const) {
+        const a = p[`foot_${sd}`], f = rest.get(`foot_${sd}`)!;
+        if (a === undefined) { f.bone.quaternion.copy(restQ.get(f)!); continue; }
+        const parentNow = q2.copy(f.parentWorld).premultiply(applied.get(`calf_${sd}`)!);
+        q1.setFromAxisAngle(X, a);
+        f.bone.quaternion.copy(parentNow.invert()).multiply(q1).multiply(f.world);
+      }
       const h = rest.get('head')!;
       if (p.headPitch) {
         q1.setFromAxisAngle(X, p.headPitch);
@@ -222,6 +237,79 @@ export function makeBody(template: THREE.Object3D): Body {
       poseHand('l', p.hand_l); poseHand('r', p.hand_r);
     },
   };
+}
+
+const gh = new THREE.Vector3(), gt = new THREE.Vector3(), ge = new THREE.Vector3(), gp = new THREE.Vector3();
+
+/** Longueur d'un cycle de marche (deux pas) selon la vitesse et la taille : le pas s'allonge avec l'allure. */
+export const cycleLength = (v: number, height = 1.7) => 0.8 * height * Math.sqrt(Math.max(0.15, v) / 1.35);
+
+/**
+ * Marche : pose des jambes, des pieds et des bras à l'instant `u` du cycle (0 à 1).
+ *
+ * Le pied qui porte recule sous le corps exactement à la vitesse d'avance : il ne glisse pas. La
+ * cheville suit une trajectoire (appui 62 % du cycle, puis balancement), le genou s'en déduit.
+ * `cycle` : longueur du cycle en mètres ; `amount` : 1 en marche, 0 debout immobile.
+ * Rend la hauteur à ajouter à la racine (le bassin monte et descend à chaque pas).
+ */
+export function walkPose(b: Body, u: number, cycle: number, amount: number, p: Pose, arms = true): number {
+  const { l1, l2, ankle } = b.leg, STANCE = 0.62, S = STANCE * cycle * amount;
+  // bassin : plus bas en double appui, plus haut quand une jambe passe à la verticale
+  const drop = (0.012 + 0.044 * amount) + 0.016 * amount * Math.cos(u * Math.PI * 4);
+  for (const sd of ['l', 'r'] as const) {
+    const f = (((u + (sd === 'l' ? 0 : 0.5)) % 1) + 1) % 1;
+    let z: number, y = ankle, pitch = 0;
+    if (f < STANCE) {
+      const q = f / STANCE;
+      z = S * (0.5 - q);
+      pitch = -0.32 * Math.max(0, 1 - q / 0.14) + 0.62 * Math.max(0, (q - 0.66) / 0.34) ** 1.5;
+      y += 0.085 * Math.max(0, (q - 0.66) / 0.34) ** 1.7 * amount + 0.012 * Math.max(0, 1 - q / 0.14) * amount;
+    } else {
+      const q = (f - STANCE) / (1 - STANCE), e = q * q * (3 - 2 * q);
+      z = S * (-0.5 + e);
+      y += (0.085 * (1 - q) ** 1.6 + 0.075 * Math.sin(Math.PI * Math.min(1, q * 1.15)) + 0.012 * q) * amount;
+      pitch = 0.62 * (1 - q) ** 1.8 - 0.32 * q ** 2.2;
+    }
+    const hip = gh.copy(b.leg[sd]); hip.y -= drop;
+    const to = gt.set(hip.x * 0.82, y, z).sub(hip), d = Math.min(to.length(), l1 + l2 - 0.002);
+    to.setLength(d);
+    // genou vers l'avant
+    const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a)), axis = ge.copy(to).normalize();
+    const pole = gp.set(hip.x > 0 ? 0.06 : -0.06, 0, 1).addScaledVector(axis, -(axis.z + axis.x * (hip.x > 0 ? 0.06 : -0.06))).normalize();
+    const knee = new THREE.Vector3().addScaledVector(axis, a).addScaledVector(pole, h);
+    p[`thigh_${sd}`] = knee.clone().normalize();
+    p[`calf_${sd}`] = to.clone().sub(knee).normalize();
+    p[`foot_${sd}`] = pitch * amount;
+  }
+  if (arms) {
+    // bras opposés aux jambes, un peu en retard ; le coude se plie davantage quand le bras part devant
+    const w = Math.sin((u + 0.22) * Math.PI * 2) * 0.36 * amount;
+    p.upperarm_l = limbDir(w + 0.04, 0.13); p.lowerarm_l = limbDir(w - 0.20 - 0.22 * Math.max(0, -w) / 0.36, 0.03);
+    p.upperarm_r = limbDir(-w + 0.04, -0.13); p.lowerarm_r = limbDir(-w - 0.20 - 0.22 * Math.max(0, w) / 0.36, -0.03);
+  }
+  return -drop;
+}
+
+/**
+ * Fige un personnage dans une pose : la géométrie telle que les os la déforment, sans squelette. Sert
+ * au public de la salle des fêtes, assis et immobile, qu'on instancie.
+ */
+export function freeze(b: Body): { geometry: THREE.BufferGeometry; material: THREE.Material } {
+  b.root.updateMatrixWorld(true); b.mesh.skeleton.update();
+  const src = b.mesh.geometry, P = src.getAttribute('position'), N = src.getAttribute('normal'), n = P.count;
+  const toRoot = new THREE.Matrix4().copy(b.root.matrixWorld).invert().multiply(b.mesh.matrixWorld);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), p = new THREE.Vector3(), q = new THREE.Vector3(), l = new THREE.Vector3();
+  const size = src.boundingSphere ?? (src.computeBoundingSphere(), src.boundingSphere!), eps = size.radius * 0.002;
+  for (let i = 0; i < n; i++) {
+    p.fromBufferAttribute(P, i); l.fromBufferAttribute(N, i).normalize(); q.copy(p).addScaledVector(l, eps);
+    b.mesh.applyBoneTransform(i, p); b.mesh.applyBoneTransform(i, q);
+    p.applyMatrix4(toRoot); q.applyMatrix4(toRoot).sub(p).normalize();
+    p.toArray(pos, i * 3); q.toArray(nor, i * 3);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geometry.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geometry.setAttribute('uv', src.getAttribute('uv')); geometry.setIndex(src.index);
+  return { geometry, material: b.mesh.material as THREE.Material };
 }
 
 /** Direction d'un membre de capsule (pivot à l'épaule ou à la hanche, pendant vers le bas). */

@@ -61,7 +61,7 @@ export function makePath(keys: Keys): Key[] {
     { at: 1.0, p: V(-80, 52, 76), l: V(0, 0, -4), hold: 0.4, focus: 0.8 },
     // rue du Four : on descend au ras du trottoir, on entre dans la boulangerie
     { at: 1.72, p: V(-26.4, 3.6, 15.4), l: V(40, 3.5, 16) },
-    { at: 1.9, p: V(-14, 2.4, 19.7), l: toWorld(B, 1.0, 1.8, 3.1) },
+    { at: 1.9, p: V(-14, 2.4, 18.9), l: toWorld(B, 1.0, 1.8, 3.1) },
     { at: 2.04, p: toWorld(B, 2.0, 1.65, 4.6), l: toWorld(B, 1.8, 1.45, 0), stop: true },
     { at: 2.15, p: toWorld(B, 2.0, 1.6, 2.7), l: toWorld(B, 0.8, 1.25, 0.2), fov: 50 },
     closeUp(F.tablet, 2.26, 0.34, 40),
@@ -104,7 +104,7 @@ export function makePath(keys: Keys): Key[] {
     { at: 5.94, p: V(-6, 4, -20), l: V(-12, -3, -25) },
     { at: 6.1, p: V(-3, -4.3, -15.5), l: V(-12, -6.2, -27.5), hold: 0.38 },
     // on remonte au-dessus de la place : la ville allumée, le ciel ; puis on la longe jusqu'au chantier
-    { at: 6.72, p: V(-2, 17, -52), l: V(-6, 9, 6), hold: 0.1, fov: 46, focus: 0.35 },
+    { at: 6.72, p: V(-6, 22, -55), l: V(-6, 10, 6), hold: 0.1, fov: 46, focus: 0.35 },
     { at: 6.93, p: V(40, 24, -36), l: V(22, 5, -4) },
     { at: 7.0, p: V(56, 19, 12), l: V(28, 5, -8), hold: 0.18, focus: 0.7 },
     // on recule : tout le quartier allumé, la parcelle vide au premier plan

@@ -5,7 +5,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
-import { makeLoaders, MODELS, PEOPLE, SKY, skyRotation } from './assets';
+import { makeLoaders, MODELS, PEOPLE } from './assets';
 import { prepareTemplates } from './people';
 import { applyPbr } from './pbr';
 import { loadProps } from './props';
@@ -16,7 +16,7 @@ import { makeTextures } from './textures';
 import type { Timers } from './keys';
 import type { KeyName } from './layout';
 import { band, DARK, INSIDE, makePath, TRIGGERS, UNDERGROUND, type Key } from './path';
-import { makeMood, makeSky, makeStreetGlow, STREET_LIGHTS, streetLevel } from './light';
+import { envRotation, makeMood, makeSky, makeStreetGlow, SKIES, STREET_LIGHTS, streetLevel } from './light';
 import { lucieAt } from './lucie';
 
 /**
@@ -90,31 +90,26 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   // ---------------------------------------------------------------- ciel et lumière
   // Position du soleil à l'ouverture ; il se couche pendant le parcours (light.ts).
   const loaders = makeLoaders(renderer);
-  const elevation = SKY.sunElevation, azimuth = 84;
-  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elevation), THREE.MathUtils.degToRad(azimuth));
-
-  // Ciel photographié (HDRI, soleil écrêté) : fond visible, lumière d'ambiance et reflets.
-  // À défaut, une carte peinte (la calculer depuis un shader de ciel donnait des NaN
-  // sous l'horizon sur certains GPU, qui noircissaient toute l'image).
+  // Trois ciels photographiés (light.ts) : l'image visible, et une petite carte de sa lumière
+  // (ambiance et reflets). On change de carte dans une pièce fermée : on ne le voit pas.
   const pmrem = new THREE.PMREMGenerator(renderer);
   const fogDown = new THREE.Color('#15171b');
-  let skyTex: THREE.Texture | null = null;
-  try {
-    skyTex = await loaders.hdr.loadAsync(SKY.url);
-    skyTex.mapping = THREE.EquirectangularReflectionMapping;
-  } catch (err) { console.warn('Quartier : ciel HDR indisponible, carte peinte', err); }
-  const envSource = skyTex ?? paintEnvironment(sunDir);
+  const envRTs: THREE.WebGLRenderTarget[] = [];
+  const skyMaps = await Promise.all(SKIES.map(async (k) => {
+    const t = await loaders.image.loadAsync(k.image);
+    t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+    return t;
+  }));
   await breathe();
-  const envRT = pmrem.fromEquirectangular(envSource);
-  if (!skyTex) envSource.dispose();
-  scene.environment = envRT.texture;
-  scene.environmentIntensity = 1.0;
-  const rot = skyRotation(sunDir);
-  scene.environmentRotation.set(0, rot, 0);
-  scene.backgroundRotation.set(0, rot, 0);
-  // ciel visible : un dôme qui passe du jour au couchant, puis aux étoiles (light.ts)
+  for (const k of SKIES) {
+    const t = await loaders.hdr.loadAsync(k.light);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    envRTs.push(pmrem.fromEquirectangular(t)); t.dispose();
+    await breathe();
+  }
+  scene.environment = envRTs[0].texture;
   const mood = makeMood();
-  const sky = makeSky(skyTex);
+  const sky = makeSky(skyMaps);
   scene.add(sky.mesh);
   scene.background = fogDown;
 
@@ -144,7 +139,7 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   await breathe();
   // Opaques par défaut ; ils ne deviennent transparents que pendant les rayons X.
   city.fade.forEach((m) => { m.transparent = false; m.depthWrite = true; });
-  const streetGlow = makeStreetGlow(city.props.lamps);
+  const streetGlow = makeStreetGlow(city.props.lamps, city.farLamps);
   scene.add(streetGlow.group);
   const lanterns: THREE.MeshStandardMaterial[] = [];
   const life = buildLife(scene, rnd, tex.cloud, city.keys.buildings.bakery.chimney, quality);
@@ -171,10 +166,23 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
   let gtao: GTAOPass | null = null;
+  const noAo: THREE.Object3D[] = [];
   if (quality === 'high') {
     gtao = new GTAOPass(scene, camera, 1, 1);
     gtao.blendIntensity = 0.9;
     gtao.updateGtaoMaterial({ radius: 1.2, distanceExponent: 1.4, thickness: 1.5, scale: 1, samples: 12 });
+    // Les normales de l'occlusion ignorent la découpe des feuillages : chaque arbre y comptait pour un
+    // rectangle plein. On les cache pendant cette passe, avec le ciel et les panneaux lumineux.
+    const g = gtao as unknown as { _overrideVisibility(): void; _visibilityCache: THREE.Object3D[] }, hide = g._overrideVisibility.bind(gtao);
+    g._overrideVisibility = () => {
+      hide();
+      scene.traverseVisible((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+        if (m && !Array.isArray(m) && (m.alphaTest > 0 || m.transparent) && !(o as THREE.SkinnedMesh).isSkinnedMesh) { noAo.push(o); }
+      });
+      noAo.forEach((o) => { o.visible = false; g._visibilityCache.push(o); });
+      noAo.length = 0;
+    };
     composer.addPass(gtao);
   }
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.5, 0.93);
@@ -343,8 +351,12 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     lamp.position.copy(B[room].light);
     lamp.intensity = Math.max(inside * 8.5, near * (6 + M.city * 6)) * (1 - dark * 0.9);
     scene.environmentIntensity = M.env * (1 - dark * 0.85);
+    const envK = s < 3.62 ? 0 : s < 4.56 ? 1 : 2; // dans la salle de sport, puis dans la salle obscure
+    if (scene.environment !== envRTs[envK].texture) scene.environment = envRTs[envK].texture;
+    scene.environmentRotation.set(0, envRotation(M.dir), 0);
     hemi.color.copy(M.hemiC); hemi.intensity = M.hemi * (1 - dark * 0.9);
     city.night(M.city);
+    life.setLights(M.city);
     streetGlow.set(M.city);
     lanterns.forEach((m) => { m.emissiveIntensity = 0.6 + M.city * 4; });
 
@@ -372,7 +384,7 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     // sous terre, on ne voit plus le ciel (il serait vu par en dessous) : fond sombre
     sky.mesh.visible = down < 0.5;
     sky.update(M, camP);
-    life.tintClouds(cloudC.copy(M.fogC).lerp(white, 0.45 * (1 - M.stars)), 0.6 * (1 - M.stars));
+    life.tintClouds(cloudC.copy(M.fogC).lerp(white, 0.4), 0);
     fog.color.copy(M.fogC).lerp(fogDown, down);
     fog.density = M.fog * (1 - down * 0.6) * (1 - inside * 0.8);
     if (opts.plan) opts.plan.style.opacity = clamp(1 - focus * 1.6).toFixed(2);
@@ -386,7 +398,15 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
     if (gtao) gtao.enabled = see < 0.2;
 
     // la ville vit
-    life.update(time, reduceMotion ? 0 : dt);
+    const step = lucieAt(s);
+    const onRoad = step.visible ? [{ x: step.x, z: step.z }] : [];
+    if (camera.position.y < 3.5) {
+      onRoad.push({ x: camera.position.x, z: camera.position.z });
+      // et personne ne se gare entre la caméra et Lucie : on laisse la vue libre, comme un passage
+      const dx = step.x - camera.position.x, dz = step.z - camera.position.z, far = Math.hypot(dx, dz);
+      if (step.visible && far < 13) for (let k = 1.5; k < far; k += 1.5) onRoad.push({ x: camera.position.x + (dx * k) / far, z: camera.position.z + (dz * k) / far });
+    }
+    life.update(time, reduceMotion ? 0 : dt, onRoad);
     const a = city.anim;
     a.jet.scale.y = 1 + Math.sin(time * 5) * 0.12;
     const rp = (time * 0.6) % 1; a.ripple.scale.setScalar(0.5 + rp * 3); (a.ripple.material as THREE.MeshStandardMaterial).opacity = 0.6 * (1 - rp);
@@ -528,6 +548,17 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
   const warm = async () => {
     await Promise.all(pending);
     if (!alive) return;
+    if (new URLSearchParams(location.search).has('mesures')) {
+      // `?mesures` : ce que pèse chaque objet, dans la console
+      const rows: { objet: string; triangles: number; ombre: boolean }[] = [];
+      scene.traverse((o) => {
+        const m = o as THREE.InstancedMesh; if (!m.isMesh || !m.visible) return;
+        const g = m.geometry, t = ((g.index?.count ?? g.getAttribute('position').count) / 3) * (m.isInstancedMesh ? m.count : 1);
+        rows.push({ objet: `${(m.material as THREE.Material).name || m.name || m.type} ${m.isInstancedMesh ? `×${m.count}` : ''}`, triangles: Math.round(t), ombre: m.castShadow });
+      });
+      console.warn('EMPRISES ' + JSON.stringify(city.footprints.map((f) => f.map((v) => Math.round(v * 100) / 100))));
+      console.warn('MESURES ' + JSON.stringify(rows.sort((a, b) => b.triangles - a.triangles).slice(0, 24)));
+    }
     const textures = new Set<THREE.Texture>();
     scene.traverse((o) => {
       const mats = (o as THREE.Mesh).material;
@@ -559,36 +590,9 @@ export async function createQuartier(opts: QuartierOptions): Promise<Quartier> {
           mat.dispose();
         });
       });
-      envRT.dispose(); pmrem.dispose(); target.dispose(); composer.dispose(); renderer.dispose();
+      envRTs.forEach((t) => t.dispose()); skyMaps.forEach((t) => t.dispose()); pmrem.dispose(); target.dispose(); composer.dispose(); renderer.dispose();
     },
   };
 }
 
 function clamp(x: number, a = 0, b = 1) { return Math.min(b, Math.max(a, x)); }
-
-/** Carte d'environnement équirectangulaire peinte : zénith, horizon voilé, sol, soleil. */
-function paintEnvironment(sunDir: THREE.Vector3): THREE.Texture {
-  const w = 512, h = 256;
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const g = c.getContext('2d');
-  if (g) {
-    const sky = g.createLinearGradient(0, 0, 0, h / 2);
-    sky.addColorStop(0, '#5f8fc4'); sky.addColorStop(0.7, '#a9c3dc'); sky.addColorStop(1, '#dfe6ea');
-    g.fillStyle = sky; g.fillRect(0, 0, w, h / 2);
-    const ground = g.createLinearGradient(0, h / 2, 0, h);
-    ground.addColorStop(0, '#8d8a78'); ground.addColorStop(0.2, '#5d6449'); ground.addColorStop(1, '#3b3a30');
-    g.fillStyle = ground; g.fillRect(0, h / 2, w, h / 2);
-    // soleil : position équirectangulaire (u = azimut, v = élévation)
-    const u = 0.5 + Math.atan2(sunDir.x, -sunDir.z) / (2 * Math.PI);
-    const v = 0.5 - Math.asin(sunDir.y) / Math.PI;
-    const sx = (((u % 1) + 1) % 1) * w, sy = v * h;
-    const halo = g.createRadialGradient(sx, sy, 0, sx, sy, 60);
-    halo.addColorStop(0, 'rgba(255,250,235,1)'); halo.addColorStop(0.15, 'rgba(255,236,200,.8)'); halo.addColorStop(1, 'rgba(255,230,190,0)');
-    g.fillStyle = halo; g.fillRect(0, 0, w, h);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.mapping = THREE.EquirectangularReflectionMapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}

@@ -27,9 +27,9 @@ const PATHS = LEGS.map((l) => {
   return { ...l, c, len: c.getLength() };
 });
 
-export interface Step { visible: boolean; moving: boolean; x: number; z: number; yaw: number; dist: number }
+export interface Step { visible: boolean; moving: boolean; x: number; z: number; yaw: number; dist: number; left: number }
 const pos = new THREE.Vector3(), ahead = new THREE.Vector3();
-const out: Step = { visible: false, moving: false, x: -19.6, z: 12.35, yaw: 0, dist: 0 };
+const out: Step = { visible: false, moving: false, x: -19.6, z: 12.35, yaw: 0, dist: 0, left: 0 };
 
 export function lucieAt(s: number): Step {
   let k = -1;
@@ -43,7 +43,7 @@ export function lucieAt(s: number): Step {
   p.c.getPointAt(Math.min(1, e + 0.6 / p.len), ahead);
   out.visible = raw <= 1 || (!!p.stay && s < (next ? next.from : 99) - 0.02);
   out.moving = raw < 0.985;
-  out.dist = e * p.len; out.x = pos.x; out.z = pos.z;
+  out.dist = e * p.len; out.left = p.stay ? (1 - e) * p.len : 9; out.x = pos.x; out.z = pos.z;
   if (ahead.distanceToSquared(pos) > 1e-3) out.yaw = Math.atan2(ahead.x - pos.x, ahead.z - pos.z);
   else { const n = p.pts.length, a = p.pts[n - 2], b = p.pts[n - 1]; out.yaw = Math.atan2(b[0] - a[0], b[1] - a[1]); }
   return out;

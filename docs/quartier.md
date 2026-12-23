@@ -94,6 +94,11 @@ carrefours (insertions mal détectées, interblocages), et le bus, trop long
 pour tenir entre deux carrefours rapprochés et qui balayait l'autre voie dans
 les virages.
 
+Chaque voiture est posée sur ses deux essieux, qui suivent la route : la caisse
+s'oriente de l'un à l'autre, les roues avant braquent, toutes tournent de la distance
+parcourue. Les voitures s'arrêtent devant Lucie, devant la caméra et entre les deux.
+Les phares s'allument avec le soir.
+
 ## Rendu
 
 - **Le soir tombe** (`light.ts`). La bascule du soleil à la lune se fait dans la
@@ -102,12 +107,18 @@ les virages.
   servent de lampadaires ailleurs : le nombre de lumières ne change pas, aucun
   shader n'est recompilé. Flaques et halos des lampadaires sont des panneaux
   additifs.
-- Ciel visible : un dôme peint par-dessus la photo (couchant, étoiles). La photo
-  reste la source d'ambiance et de reflets : HDRI Poly Haven « Autumn Field (Pure Sky) » (CC0), soleil
-  écrêté par `tools/quartier/ciel.py`. Il sert de fond visible, de lumière
-  d'ambiance et de reflets ; il est tourné pour que son soleil coïncide avec la
-  lumière directionnelle (29° au-dessus de l'horizon), qui porte les ombres.
-  Laisser le soleil dans l'ambiance éclairerait l'intérieur des bâtiments.
+- Ciel : trois photos Poly Haven (jour, couchant, nuit), chacune avec sa carte
+  d'ambiance et de reflets. On change de carte quand la caméra est à l'intérieur
+  (s = 3,62 et 4,56). Le soleil est écrêté dans l'ambiance : c'est la lumière
+  directionnelle qui porte les ombres.
+- Immeubles (`houses.ts`, `kit.ts`) : fenêtres en retrait, moulures, volets,
+  garde-corps, corniches, gouttières, lucarnes et vitrines sont modélisés, puis
+  instanciés. Derrière les vitres, `shaders.ts` dessine de fausses pièces ; il pose
+  aussi les salissures et casse la répétition des matières.
+- Au-delà (`far.ts`) : la ville porte des photos de ces mêmes façades.
+- L'occlusion ambiante ignore les feuillages découpés : sa passe de normales ne
+  connaît pas l'alpha et chaque arbre y comptait pour un rectangle.
+- `?mesures` écrit dans la console le poids de chaque objet et l'emprise des maisons.
 - Rendu tonal **Neutral** (Khronos PBR Neutral), exposition 0,9 : les couleurs
   des textures et des écrans restent celles de la source. AgX, essayé, délavait
   les écrans (le rendu tonal s'applique à toute l'image).
@@ -139,7 +150,7 @@ Sans le fichier (ou si le décodage échoue), la version procédurale reste.
 |---|---|---|
 | `public/quartier/boulangerie.glb` | 3,7 Mo | couleurs 1024, normales et ORM 512, KTX2 ETC1S |
 | `public/quartier/boulangerie-basse.glb` | 2,0 Mo | moitié de la résolution, JPEG |
-| `public/quartier/ciel.hdr` | 0,8 Mo | ciel HDR 1k |
+| `public/quartier/ciel/` | 0,8 Mo | trois ciels et leurs ambiances |
 
 Fabrique, outils et commandes : `tools/quartier/README.md`. Provenance :
 `public/quartier/CREDITS.md`.
@@ -164,12 +175,8 @@ navigateur) restent hors de ce dépôt public, sur valdragon2
 
 ## Reste à faire
 
-- Étendre le photoréalisme aux autres bâtiments visités (sport-santé, salle
-  des fêtes, maison des associations), puis aux immeubles courants (module de
-  fenêtre glTF, textures PBR partagées).
-- Personnages : animations encore simples (pas de marche à genoux souples ni
-  de visage animé) ; la boulangère n'a pas de tenue de travail (le pack n'en a
-  pas), seulement sa toque.
+- Personnages : visages immobiles ; la boulangère n'a pas de tenue de travail,
+  seulement sa toque.
 - Poids : la boulangerie pèse 3,7 Mo, l'objectif était 1 Mo par bâtiment
   (géométrie encore lourde : UV métriques non quantifiables, pains nombreux).
 - Mesurer la fluidité sur un téléphone d'entrée de gamme.

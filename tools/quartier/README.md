@@ -16,17 +16,12 @@ Sources CC0 téléchargées depuis Poly Haven dans `~/opt/dl/polyhaven/` (hors
 dépôt, 38 Mo ; empreintes MD5 vérifiées au téléchargement). Liste et auteurs :
 `public/quartier/CREDITS.md`.
 
-## Ciel
+## Ciels
 
-```bash
-blender -b --factory-startup -P tools/quartier/ciel.py -- \
-  --source ~/opt/dl/polyhaven/autumn_field_puresky_1k.hdr --sortie public/quartier/ciel.hdr
-```
-
-Le soleil de la HDRI est écrêté (il éclairerait l'intérieur des bâtiments, la
-lumière d'ambiance ignorant les murs) ; la lumière directionnelle du moteur le
-remplace, avec ses ombres. Le script affiche la position du soleil : la
-reporter dans `SKY` (`engine/assets.ts`), qui oriente le ciel en conséquence.
+`python tools/quartier/ciels.py` télécharge les trois ciels de Poly Haven et écrit
+`public/quartier/ciel/{jour,couchant,nuit}.{jpg,hdr}` : l'image visible et sa carte
+d'ambiance (soleil écrêté, sol coloré). Le moteur (`engine/light.ts`) passe de l'un à
+l'autre quand on est à l'intérieur.
 
 ## Boulangerie
 
@@ -71,11 +66,19 @@ vivent hors de ce dépôt public, sur valdragon2 (`~/quartier-captures/`).
 
 ## Matières de toute la ville
 
-`tools/quartier/pbr.sh` fabrique, depuis les sources 1k de Poly Haven
-(`~/opt/dl/polyhaven/tex1k`, MD5 vérifiées), la bibliothèque partagée :
-`public/quartier/pbr/*.ktx2` (haute, 2,9 Mo) et `public/quartier/pbr/basse/*.jpg`
-(basse, 1,1 Mo). Le moteur (`engine/pbr.ts`) les pose sur les matériaux déjà
-en place, surface par surface, sans reconstruire la ville.
+`SRC=<sources 1k> node tools/quartier/pbr.mjs` fabrique la bibliothèque partagée :
+`public/quartier/pbr/*.ktx2` (haute) et `pbr/basse/*.jpg` (basse). Les identifiants
+Poly Haven sont en tête du script ; la taille réelle de chaque motif et sa luminance
+moyenne sont dans `engine/pbr.ts` (à mettre à jour quand on change une matière :
+le script affiche la moyenne).
+
+## Ville lointaine et mobilier de rue
+
+- `facades.ts` photographie les vraies façades du moteur (`engine/kit.ts`) :
+  `facades.jpg` et `facades-nuit.jpg`, à refaire si le kit change.
+- `arbres_loin.py` rend les arbres scannés de la campagne (`arbres-loin.webp`).
+- `rue.py` allège jardinières, terrasses, corbeilles, armoires et plaques d'égout
+  scannées (`rue.glb`) ; commandes dans l'en-tête.
 
 ## Arbres et mobilier
 
@@ -101,9 +104,10 @@ blender -b --factory-startup -P tools/quartier/chantier.py -- \
 ```
 
 Voitures : quatre silhouettes (citadine, berline, break, utilitaire) et une
-roue, sans texture (`public/quartier/voitures.glb`, 70 Ko, meshopt seul). Les
-cotes sont reprises dans `engine/life.ts` (`CAR_TYPES`) : chaque voiture garde
-ses distances selon sa longueur (simulé dix minutes : aucun contact).
+roue, sans texture (`public/quartier/voitures.glb`, 0,27 Mo, meshopt seul). La
+caisse est tendue sur 73 sections, le pavillon sur des anneaux inclinés ; optiques,
+calandre et jeux de portes sont projetés sur la carrosserie. `--planche x.png` rend
+les quatre pour vérifier. Les cotes sont reprises dans `engine/life.ts` (`CAR_TYPES`).
 
 Chantier : palissade, base vie, dalle et murs en cours, matériel, et une grue
 à tour en treillis dont la tête (`grue_tete`) tourne et la charge
@@ -138,38 +142,27 @@ plan qu'une autre face (scintillement).
 
 ## Passants (MakeHuman)
 
-Les passants et les personnages des bâtiments (boulangère, adhérents, passant
-au téléphone, bénévole) sont des humains MakeHuman, fabriqués par
-`tools/quartier/passants.py` avec MPFB 2 (extension Blender) et le pack
-`makehuman_system_assets_cc0` (CC0), sur valdragon2 :
-
-- MPFB installé comme extension de Blender 5.2 (`bl_ext.user_default.mpfb`) ;
-- le pack d'assets décompressé dans le dossier de données utilisateur de
-  l'extension : `~/.config/blender/5.2/extensions/.user/user_default/mpfb/data`
-  (et non `~/.config/blender/5.2/mpfb/data`, que MPFB ne lit pas).
+Les passants et les personnages des bâtiments sont des humains MakeHuman, fabriqués
+par `tools/quartier/passants.py` avec MPFB 2 (extension Blender, ou module Python
+`bpy` avec `BLENDER_USER_RESOURCES`). Packs à décompresser dans
+`extensions/.user/user_default/mpfb/data` : `makehuman_system_assets`, `shirts01`,
+`shirts02`, `pants02`, `shoes02`, `shoes03`, `hats03`, `suits01`
+(files.makehumancommunity.org). **Plusieurs vêtements sont sous CC BY** : leurs
+auteurs sont cités en bas de la page et dans `CREDITS.md` ; tenir les deux à jour.
 
 ```bash
-# sans --factory-startup : l'extension MPFB doit être chargée
-blender -b -P tools/quartier/passants.py -- --sortie /tmp/passants_src.glb --planche /tmp/planche.png
-blender -b -P tools/quartier/passants.py -- --basse --sortie /tmp/passants-basse_src.glb
-# Node ≥ 20 (celui du système, 18, est trop ancien pour gltf-transform 4.5) et `ktx` dans le PATH
-PATH=~/.nvm/versions/node/v24.19.0/bin:~/bin:$PATH   sh tools/quartier/compresser-passants.sh /tmp/passants_src.glb /tmp/passants-basse_src.glb
+python tools/quartier/passants.py --sortie /tmp/passants_src.glb --planche /tmp/planche.png
+python tools/quartier/passants.py --basse --sortie /tmp/passants-basse_src.glb
+sh tools/quartier/compresser-passants.sh /tmp/passants_src.glb /tmp/passants-basse_src.glb
 ```
 
-Chaque personnage : corps allégé `proxy741`, yeux basse définition, tenue,
-chaussures, cheveux ; le corps caché sous les vêtements est retiré, chaque
-pièce simplifiée (haute ~4 200 triangles, basse ~2 400), puis tout est fusionné
-en **un seul maillage skinné** (squelette `game_engine`, 53 os) avec **une seule
-texture** : les UV des pièces sont rangées dans un atlas et la couleur (avec
-l'occlusion des vêtements) comme l'alpha des cheveux y sont cuits par Cycles.
-Haute : 8 personnages, atlas 1024 KTX2, 1,74 Mo. Basse : 4 personnages
-(`passant_0, 1, 2, 4`), atlas 512 WebP, 0,37 Mo. `--planche` rend tous les
-personnages côte à côte pour vérifier.
+`--seuls 4,0` ne fabrique que ces numéros (essais). Onze personnages en haute
+(~11 000 triangles chacun, atlas 1024, relief 512), quatre en basse. Chaque tenue est
+une pile de vêtements : ce que la pièce du dessus recouvre est retiré, sinon les
+tissus se traversent. Le visage a sa propre case d'atlas. Les teintes changent la
+couleur, pas le tissage.
 
-Retouches : le logo MakeHuman des t-shirts féminins est recouvert avant
-cuisson (`RETOUCHES`). Aucune animation dans le fichier : le moteur oriente
-les os (`engine/people.ts`) — marche, exercices, assise, téléphone tenu en main
-(cinématique à deux os, main orientée, doigts refermés autour de la tranche).
-Le moteur choisit les rôles par nom (`passant_<n>`) : changer l'ordre de
-`PEOPLE` change qui joue quoi (`engine/keys.ts`, `person(…, model)`).
-
+Aucune animation dans le fichier : le moteur oriente les os (`engine/people.ts`).
+`walkPose` calcule la marche depuis les pieds : celui qui porte recule sous le corps
+à la vitesse d'avance (il ne glisse pas), le genou s'en déduit. Le moteur choisit les
+rôles par nom (`passant_<n>`, `engine/keys.ts`) ; le 4 est Lucie, jamais dans la foule.

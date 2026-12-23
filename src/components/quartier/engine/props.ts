@@ -15,12 +15,15 @@ export interface Props {
   lamps: { x: number; z: number }[];
   bollards: { x: number; z: number }[];
   benches: { x: number; z: number; ry: number }[];
+  /** Mobilier scanné (tools/quartier/rue.py), par nom d'objet. */
+  street: { kind: 'jardiniere' | 'terrasse' | 'corbeille' | 'armoire' | 'regard' | 'arbuste'; x: number; y: number; z: number; ry: number; s: number }[];
   /** Version procédurale, masquée quand les modèles sont là. */
   group: THREE.Group;
 }
 
 export const PROP_MODELS = {
   trees: { high: '/quartier/arbres.glb', low: '/quartier/arbres-basse.glb' },
+  street: '/quartier/rue.glb',
   kit: { high: '/quartier/mobilier.glb', low: '/quartier/mobilier-basse.glb' },
 } as const;
 
@@ -53,7 +56,7 @@ export function parts(root: THREE.Object3D, name: string): Part[] {
 export async function loadProps(parent: THREE.Object3D, props: Props, gltf: GLTFLoader, quality: 'high' | 'low',
   onMaterial: (m: THREE.Material) => void, alive: () => boolean): Promise<void> {
   const high = quality === 'high';
-  const [trees, kit] = await Promise.all([gltf.loadAsync(PROP_MODELS.trees[quality]), gltf.loadAsync(PROP_MODELS.kit[quality])]);
+  const [trees, kit, street] = await Promise.all([gltf.loadAsync(PROP_MODELS.trees[quality]), gltf.loadAsync(PROP_MODELS.kit[quality]), gltf.loadAsync(PROP_MODELS.street)]);
   if (!alive()) return;
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), scl = new THREE.Vector3();
   // tirage déterministe : la même ville à chaque visite
@@ -86,5 +89,11 @@ export async function loadProps(parent: THREE.Object3D, props: Props, gltf: GLTF
 
   instance(parts(kit.scene, 'lampadaire'), props.lamps.map((l) => at(l.x, l.z, 0, 1)), high);
   instance(parts(kit.scene, 'borne'), props.bollards.map((b) => at(b.x, b.z, 0, 1)), false);
+  for (const kind of ['jardiniere', 'terrasse', 'corbeille', 'armoire', 'regard', 'arbuste'] as const) {
+    const l = props.street.filter((o) => o.kind === kind && (high || kind !== 'arbuste' || o.y > 0));
+    const p = parts(street.scene, kind);
+    p.forEach((q) => { const m = q.material as THREE.MeshStandardMaterial; if (m.transparent) { m.transparent = false; m.alphaTest = 0.4; m.depthWrite = true; } });
+    instance(p, l.map((o) => at(o.x, o.z, o.ry, o.s).setPosition(o.x, o.y, o.z)), high && kind !== 'regard');
+  }
   instance(parts(kit.scene, 'banc'), props.benches.map((b) => at(b.x, b.z, b.ry, 1)), high);
 }

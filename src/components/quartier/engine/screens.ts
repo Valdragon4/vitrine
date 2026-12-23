@@ -161,41 +161,24 @@ export function darkScreen(): Screen {
 }
 
 // ---------------------------------------------------------------- film projeté dans la salle des fêtes
-/** Un court plan du Trièves : le mont Aiguille au soleil couchant, des nuages qui passent. */
+/** Un court plan de montagne au soleil couchant, en lent panoramique, puis le carton de titre. */
 export function projection(): Screen {
-  const W = 640, H = 360;
+  const W = 960, H = 540;
+  const shot = new Image(); shot.src = '/quartier/film.jpg';
   const screen = makeScreen(W, H, (g, t, time) => {
-    const sky = g.createLinearGradient(0, 0, 0, H * 0.75);
-    sky.addColorStop(0, '#f2b366'); sky.addColorStop(0.55, '#f7d9a0'); sky.addColorStop(1, '#fdeccc');
-    g.fillStyle = sky; g.fillRect(0, 0, W, H);
-    // soleil
-    g.fillStyle = 'rgba(255,240,200,0.9)'; g.beginPath(); g.arc(470, 150, 34, 0, Math.PI * 2); g.fill();
-    // nuages
-    g.fillStyle = 'rgba(255,250,240,0.75)';
-    for (let i = 0; i < 4; i++) {
-      const x = ((time * 9 + i * 190) % (W + 200)) - 100, y = 50 + i * 22;
-      g.beginPath(); g.ellipse(x, y, 60, 14, 0, 0, Math.PI * 2); g.ellipse(x + 40, y - 8, 40, 12, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#c99a5e'; g.fillRect(0, 0, W, H);
+    if (shot.complete && shot.naturalWidth) {
+      // panoramique : la vue est plus large que l'écran, on la parcourt en une quarantaine de secondes
+      const h = shot.naturalHeight, w = (h * W) / H, x = (shot.naturalWidth - w) * (0.5 - 0.5 * Math.cos(time * 0.08));
+      g.drawImage(shot, x, 0, w, h, 0, 0, W, H);
     }
-    // montagnes lointaines
-    g.fillStyle = '#9aa6b8';
-    g.beginPath(); g.moveTo(0, 250); g.lineTo(90, 200); g.lineTo(170, 230); g.lineTo(260, 185); g.lineTo(360, 225); g.lineTo(460, 190); g.lineTo(560, 220); g.lineTo(W, 200); g.lineTo(W, H); g.lineTo(0, H); g.fill();
-    // le mont Aiguille : une table de calcaire sur un socle boisé
-    g.fillStyle = '#3d5a3a';
-    g.beginPath(); g.moveTo(150, 300); g.quadraticCurveTo(250, 215, 300, 205); g.lineTo(380, 205); g.quadraticCurveTo(430, 215, 520, 300); g.fill();
-    g.fillStyle = '#e8dcc4';
-    g.beginPath(); g.moveTo(292, 210); g.lineTo(300, 135); g.lineTo(312, 120); g.lineTo(372, 120); g.lineTo(382, 135); g.lineTo(388, 210); g.fill();
-    g.fillStyle = 'rgba(160,120,90,0.35)'; g.fillRect(352, 122, 26, 88);
-    // prés et village
-    g.fillStyle = '#6f8f4e'; g.fillRect(0, 290, W, H - 290);
-    g.fillStyle = '#5d7c41'; g.beginPath(); g.moveTo(0, 300); g.quadraticCurveTo(320, 270, W, 305); g.lineTo(W, H); g.lineTo(0, H); g.fill();
-    for (let i = 0; i < 7; i++) { const x = 60 + i * 26; g.fillStyle = '#efe3cc'; g.fillRect(x, 300 - (i % 2) * 4, 18, 14); g.fillStyle = '#b5654a'; g.beginPath(); g.moveTo(x - 2, 300 - (i % 2) * 4); g.lineTo(x + 9, 292 - (i % 2) * 4); g.lineTo(x + 20, 300 - (i % 2) * 4); g.fill(); }
     // carton de titre
     const a = ease(t / 1.2) * (1 - ease((t - 4.5) / 1));
     if (a > 0.01) {
       g.fillStyle = `rgba(20,14,8,${0.55 * a})`; g.fillRect(0, 0, W, H);
       g.save(); g.globalAlpha = a;
-      text(g, 'Ecran Vagabond du Trièves', W / 2, 168, 34, '#fff7e6', 800, 'center');
-      text(g, 'présente', W / 2, 206, 22, '#f2dcb4', 500, 'center');
+      text(g, 'Ecran Vagabond du Trièves', W / 2, 252, 51, '#fff7e6', 800, 'center');
+      text(g, 'présente', W / 2, 309, 33, '#f2dcb4', 500, 'center');
       g.restore();
     }
     // grain et vignettage de projection

@@ -222,6 +222,10 @@ export default function Quartier() {
         {CHAPTERS.map((c, i) => (
           <section key={i} aria-hidden ref={(el) => { if (el) chapterRefs.current[i] = el; }} style={{ height: `${c.vh}vh` }} />
         ))}
+        <p className="absolute inset-x-0 bottom-0 px-4 pb-2 text-xs leading-snug text-white/70 sm:px-8 sm:text-right lg:px-14">
+          Vêtements 3D des passants : Mindfront, Elvaerwyn, punkduck, culturalibre (CC BY 4.0, modifiés).{' '}
+          <a href="/quartier/CREDITS.md" className="underline hover:text-white">Tous les crédits</a>
+        </p>
       </main>
     </div>
   );

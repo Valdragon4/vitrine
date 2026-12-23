@@ -6,7 +6,7 @@ import { patchShader } from './shaders';
 
 /**
  * Matériaux photographiques de toute la ville (Poly Haven, CC0 ; fabriqués par
- * tools/quartier/pbr.sh). Ils remplacent, surface par surface, les textures
+ * tools/quartier/pbr.mjs). Ils remplacent, surface par surface, les textures
  * peintes de `textures.ts` sur les matériaux déjà en place : la ville
  * s'affiche d'abord avec ses canevas, puis prend ses vraies matières sans être
  * reconstruite.
@@ -15,16 +15,16 @@ import { patchShader } from './shaders';
  * textures peintes : les UV de la ville sont en mètres.
  */
 export const SURFACES: Partial<Record<keyof Textures, [number, number]>> = {
-  plaster: [2, 2],
-  brick: [1, 1],
+  plaster: [1.8, 1.8],
+  brick: [1.4, 1.4],
   stone: [2, 2],
-  tiles: [2.5, 2.5],
+  tiles: [2.6, 2.6],
   slate: [3, 3],
-  zinc: [0.5, 0.5],
-  asphalt: [3, 3],
-  pavement: [1.8, 1.8],
-  cobbles: [1.5, 1.5],
-  grass: [2, 2],
+  zinc: [3.2, 3.2],
+  asphalt: [4, 4],
+  pavement: [2, 2],
+  cobbles: [2, 2],
+  grass: [2.5, 2.5],
   concrete: [2, 2],
   wood: [1, 0.5],
 };
@@ -37,8 +37,8 @@ export const SURFACES: Partial<Record<keyof Textures, [number, number]>> = {
  * elle donnait un bois noir.
  */
 const MEAN: Partial<Record<keyof Textures, number>> = {
-  plaster: 0.333, brick: 0.0998, stone: 0.330, tiles: 0.1177, slate: 0.234, zinc: 0.0272,
-  asphalt: 0.0966, pavement: 0.178, cobbles: 0.211, grass: 0.223, concrete: 0.155, wood: 0.035,
+  plaster: 0.419, brick: 0.1632, stone: 0.3912, tiles: 0.1286, slate: 0.1618, zinc: 0.2569,
+  asphalt: 0.2246, pavement: 0.1006, cobbles: 0.2753, grass: 0.2445, concrete: 0.1646, wood: 0.0433,
 };
 
 /** Part du grain gardée : une peinture sur bois n'en laisse voir que la moitié. */
@@ -59,10 +59,12 @@ const loaded = new Map<string, { diff: THREE.Texture; nor: THREE.Texture; arm: T
 
 function dress(m: THREE.MeshStandardMaterial, name: string, t: { diff: THREE.Texture; nor: THREE.Texture; arm: THREE.Texture }) {
   // l'herbe photographiée est jonchée de feuilles mortes : on la ramène vers le vert
-  if (name === 'grass') m.color.set('#a9c98a');
+  if (name === 'grass') m.color.set('#9fb07a');
   m.map = t.diff;
   m.normalMap = t.nor;
-  m.normalScale.set(1, 1);
+  // l'enduit photographié est un crépi serré : à pleine force, il passait pour de la roche
+  const k = name === 'plaster' ? 0.55 : name === 'brick' ? 0.8 : 1;
+  m.normalScale.set(k, k);
   // ARM : occlusion (R), rugosité (G), métal (B) ; une occlusion cuite (bâtiment modélisé) reste en place
   if (!m.userData.bakedAo) { m.aoMap = t.arm; m.aoMapIntensity = 0.8; }
   m.roughnessMap = t.arm; m.roughness = 1;

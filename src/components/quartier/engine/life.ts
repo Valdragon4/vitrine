@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Rnd } from './textures';
 import { parts, type Part } from './props';
-import { limbDir, makeBody, shinDir, type Body } from './people';
+import { cycleLength, makeBody, walkPose, type Body, type Pose } from './people';
 
 /**
  * Silhouettes des voitures modélisées (tools/quartier/voitures.py) : longueur,
@@ -64,9 +64,9 @@ interface Route { c: THREE.CatmullRomCurve3; len: number; dir: 1 | -1 }
  */
 export function walkways(): Route[] {
   const lane = (o: number, dir: 1 | -1): Route => { const c = loop(X0, Z0, X1, Z1, o); return { c, len: c.getLength(), dir }; };
-  return [lane(3.5, 1), lane(4.05, -1)];
+  return [lane(3.32, 1), lane(4.14, -1)];
 }
-interface Vehicle { id: number; r: Route; d: number; v: number; v0: number; half: number; pos: THREE.Vector3; head: THREE.Vector3; spin: number; type: number }
+interface Vehicle { id: number; r: Route; d: number; v: number; v0: number; half: number; pos: THREE.Vector3; head: THREE.Vector3; spin: number; steer: number; pitch: number; type: number }
 
 export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture, chimney: THREE.Object3D, quality: 'high' | 'low') {
   const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
@@ -85,14 +85,14 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
   lanes.forEach((r) => {
     for (let i = 0; i < perLane; i++) {
       const type = [0, 1, 0, 2, 1, 3][id % 6];
-      vehicles.push({ id: id++, r, d: (i / perLane) * r.len + rnd() * 4, v: 0, v0: 5.2 + rnd() * 1.6, half: CAR_TYPES[type].L / 2, pos: V(0, 0, 0), head: V(0, 0, 1), spin: 0, type });
+      vehicles.push({ id: id++, r, d: (i / perLane) * r.len + rnd() * 4, v: 0, v0: 5.2 + rnd() * 1.6, half: CAR_TYPES[type].L / 2, pos: V(0, 0, 0), head: V(0, 0, 1), spin: 0, steer: 0, pitch: 0, type });
     }
   });
   // voitures garées sur les traverses (x, z, cap), du côté droit de leur sens
   const parked: [number, number, number][] = [[-14, 2.1, Math.PI / 2], [-8.5, 2.1, Math.PI / 2], [8, -2.1, -Math.PI / 2], [-4.1, -9, 0], [0.1, 8.5, Math.PI]];
   const parkedTypes = [2, 0, 3, 1, 0];
   const nCars = vehicles.length + parked.length;
-  const paints = ['#9a1f1f', '#f2f2f0', '#1e2a38', '#6f7a80', '#d9d6cf', '#2f4a3a', '#14306a', '#c6a64a', '#202022'].map((c) => new THREE.Color(c));
+  const paints = ['#d6d5d0', '#7c8185', '#1d2023', '#a9adb0', '#c4c5c4', '#23314a', '#4c5257', '#7a1f1d', '#2b2d30', '#8f959a', '#5b6b78'].map((c) => new THREE.Color(c));
   const W = 1.78, H = 0.72, L = 4.1;
   const paint = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.4, metalness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.15, envMapIntensity: 0.8 });
   const glass = new THREE.MeshPhysicalMaterial({ color: '#1a2228', roughness: 0.1, metalness: 0.1, clearcoat: 0.6, envMapIntensity: 0.7 });
@@ -139,16 +139,38 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     if (tan) { o.r.c.getTangentAt(u, tan); if (o.r.dir < 0) tan.negate(); tan.y = 0; tan.normalize(); }
     return out;
   };
-  const place = (o: Vehicle) => pointAt(o, 0, o.pos, o.head);
+  // Les deux essieux suivent la route : la caisse s'oriente de l'un à l'autre, et les roues avant
+  // braquent vers la route qu'elles prennent (avant, la caisse pivotait autour de son centre).
+  const axF = V(0, 0, 0), axR = V(0, 0, 0), tanF = V(0, 0, 0);
+  const place = (o: Vehicle) => {
+    const h = CAR_TYPES[o.type].wb / 2;
+    pointAt(o, -h, axR); pointAt(o, h, axF, tanF);
+    o.pos.copy(axR).add(axF).multiplyScalar(0.5);
+    o.head.copy(axF).sub(axR).normalize();
+    o.steer = Math.atan2(o.head.z * tanF.x - o.head.x * tanF.z, o.head.dot(tanF));
+  };
   /** Vitesse voulue en virage : on ralentit quand la route tourne dans les mètres qui viennent. */
   const curveSpeed = (o: Vehicle) => {
     pointAt(o, 6, probe, tmp);
     return tmp.dot(o.head) < 0.95 ? o.v0 * 0.55 : o.v0;
   };
+  /** Ce qui se trouve sur la chaussée (Lucie qui traverse, la caméra) : on s'arrête avant, comme pour un piéton. */
+  let blockers: { x: number; z: number }[] = [];
+  const blocked = (i: Vehicle): number => {
+    let gap = Infinity;
+    for (const b of blockers) {
+      if ((b.x - i.pos.x) ** 2 + (b.z - i.pos.z) ** 2 > 324) continue;
+      for (let a = i.half + 0.4; a < i.half + 13; a += 0.9) {
+        pointAt(i, a, probe);
+        if ((b.x - probe.x) ** 2 + (b.z - probe.z) ** 2 < 1.5) { gap = Math.min(gap, a - i.half - 0.9); break; }
+      }
+    }
+    return gap;
+  };
   function drive(dt: number) {
     for (const o of vehicles) place(o);
     for (const i of vehicles) {
-      let gap = Infinity;
+      let gap = blocked(i);
       for (const j of vehicles) {
         if (j === i || j.r !== i.r) continue;
         const ds = (((j.d - i.d) % i.r.len) + i.r.len) % i.r.len;
@@ -158,9 +180,13 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
       const safe = Math.sqrt(2 * 6 * Math.max(0, gap - 1.2));
       const want = Math.min(curveSpeed(i), safe);
       i.v += THREE.MathUtils.clamp(want - i.v, -9 * dt, 2.2 * dt);
+      const was = i.v;
       if (i.v > safe) i.v = safe;
+      // la caisse plonge au freinage, se cabre à l'accélération
+      const acc = THREE.MathUtils.clamp(want - was, -4, 2.2);
+      i.pitch += (acc * 0.0035 - i.pitch) * Math.min(1, dt * 4);
     }
-    for (const o of vehicles) { o.d = (o.d + o.v * dt) % o.r.len; o.spin += (o.v * dt) / 0.32; }
+    for (const o of vehicles) { o.d = (o.d + o.v * dt) % o.r.len; o.spin += (o.v * dt) / CAR_TYPES[o.type].r; }
   }
   // On fait rouler la ville une vingtaine de secondes avant la première image :
   // les véhicules ont trouvé leurs distances quand on arrive.
@@ -172,22 +198,41 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
   let models: null | { byType: { part: Part; im: THREE.InstancedMesh }[][]; wheels: { part: Part; im: THREE.InstancedMesh }[]; slot: number[] } = null;
   const FIX = new THREE.Matrix4().makeRotationY(-Math.PI / 2); // modèles : avant vers +x ; moteur : vers +z
   const FLIP = new THREE.Matrix4().makeRotationY(Math.PI), SPIN = new THREE.Matrix4(), WP = new THREE.Matrix4(), WQ = new THREE.Matrix4();
+  // phares : éteints ou en veilleuse le jour, allumés le soir ; leur lumière se pose sur la chaussée
+  const optics: THREE.MeshStandardMaterial[] = [];
+  const beamTex = (() => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+    const g = c.getContext('2d');
+    if (g) for (const x of [21, 43]) { const r = g.createRadialGradient(x, 100, 2, x, 74, 60); r.addColorStop(0, 'rgba(255,255,255,.75)'); r.addColorStop(0.5, 'rgba(255,255,255,.22)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 128); }
+    return new THREE.CanvasTexture(c);
+  })();
+  const beamM = new THREE.MeshBasicMaterial({ map: beamTex, color: '#ffdca8', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
+  const beams = new THREE.InstancedMesh(new THREE.PlaneGeometry(4.4, 9).rotateX(-Math.PI / 2).rotateY(Math.PI), beamM, vehicles.length);
+  beams.frustumCulled = false; beams.renderOrder = 2; scene.add(beams);
+  const setLights = (k: number) => {
+    optics.forEach((m) => { m.emissiveIntensity = m.name === 'phare' ? 0.25 + k * 3.2 : 0.12 + k * 1.3; });
+    beamM.opacity = 0.17 * Math.max(0, (k - 0.3) / 0.7); beams.visible = k > 0.32;
+  };
   function drawVehicles() {
     const n = vehicles.length;
+    beams.instanceMatrix.needsUpdate = true;
     [...vehicles, ...parked].forEach((o, i) => {
-      if (i < n) { const v = o as Vehicle; place(v); Q.setFromAxisAngle(UP, Math.atan2(v.head.x, v.head.z)); M.compose(v.pos, Q, S1); }
-      else { const [x, z, h] = o as [number, number, number]; Q.setFromAxisAngle(UP, h); M.compose(parkedPos.set(x, 0, z), Q, S1); }
+      if (i < n) { const v = o as Vehicle; place(v); Q.setFromAxisAngle(UP, Math.atan2(v.head.x, v.head.z)); M.compose(v.pos.setY(0.1), Q, S1); }
+      else { const [x, z, h] = o as [number, number, number]; Q.setFromAxisAngle(UP, h); M.compose(parkedPos.set(x, 0.1, z), Q, S1); }
+      if (i < n) beams.setMatrixAt(i, P.makeTranslation(0, 0.02, CAR_TYPES[(o as Vehicle).type].L / 2 + 4.1).premultiply(M));
       const spin = i < n ? (o as Vehicle).spin : 0;
       if (models) {
         const type = i < n ? (o as Vehicle).type : parkedTypes[i - n];
         const t = CAR_TYPES[type], slot = models.slot[i];
-        WQ.multiplyMatrices(M, FIX);
+        WQ.copy(M); if (i < n) WQ.multiply(P.makeRotationX(-(o as Vehicle).pitch)); WQ.multiply(FIX);
         for (const { part, im } of models.byType[type]) im.setMatrixAt(slot, P.multiplyMatrices(WQ, part.local));
-        SPIN.makeRotationZ(-spin);
         [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([sx, sz], k) => {
-          WP.makeTranslation(sx * (t.W / 2 - 0.12), t.r, sz * t.wb / 2).premultiply(M);
+          WP.makeTranslation(sx * (t.W / 2 - 0.115), t.r, sz * t.wb / 2).premultiply(M);
+          if (sz > 0 && i < n) WP.multiply(P.makeRotationY((o as Vehicle).steer));
+          // la roue de l'autre côté est retournée : elle tourne en sens inverse dans son repère
+          SPIN.makeRotationZ(sx < 0 ? spin : -spin);
           if (sx < 0) WP.multiply(FLIP);
-          WP.multiply(FIX).multiply(SPIN);
+          WP.multiply(FIX).multiply(SPIN).multiply(P.makeScale(t.r / 0.312, t.r / 0.312, 1));
           for (const { part, im } of models!.wheels) im.setMatrixAt(i * 4 + k, P.multiplyMatrices(WP, part.local));
         });
         return;
@@ -234,6 +279,7 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     }));
     const wheels = parts(root, 'roue').map((p) => mk(p, all.length * 4));
     if (!byType.every((l) => l.length) || !wheels.length) throw new Error('modèles de voitures incomplets');
+    [...byType.flat(), ...wheels].forEach(({ part: p }) => { const m = p.material as THREE.MeshStandardMaterial; if (m.name === 'phare' || m.name === 'feu') optics.push(m); if (m.name === 'peinture') { m.metalness = 0.25; m.roughness = 0.45; (m as THREE.MeshPhysicalMaterial).clearcoatRoughness = 0.3; m.envMapIntensity = 0.9; } });
     return () => {
       models = { byType, wheels, slot };
       Object.values(C).forEach((im) => { im.visible = false; });
@@ -243,7 +289,7 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
 
   // ---------------------------------------------------------------- passants, instanciés
   const walks = walkways();
-  const nPeds = high ? 44 : 22;
+  const nPeds = high ? 28 : 14;
   const skinTones = ['#e8c6a6', '#c99a74', '#8d5f40', '#f0d2b8', '#a57250'].map((c) => new THREE.Color(c));
   const clothes = ['#2c3e50', '#7b3a35', '#2f5d50', '#d9d6cf', '#14306a', '#6b4a6b', '#c6a64a', '#3b3b40', '#9a1f1f'].map((c) => new THREE.Color(c));
   const trousersC = ['#1f2a38', '#3b3b40', '#5a4a3a', '#2c3e50'].map((c) => new THREE.Color(c));
@@ -258,7 +304,8 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
     PD.torso.setColorAt(i, pick(clothes)); PD.head.setColorAt(i, pick(skinTones));
     const tr = pick(trousersC); PD.leg.setColorAt(i * 2, tr); PD.leg.setColorAt(i * 2 + 1, tr);
     const r = walks[i % walks.length];
-    return { r, d: rnd() * r.len, v: 0, v0: 1.0 + rnd() * 0.45, ph: rnd() * 6, s: 0.92 + rnd() * 0.16, walk: 0 };
+    // répartis sur tout le tour, à des allures proches : personne ne s'agglutine derrière un plus lent
+    return { r, d: ((Math.floor(i / walks.length) + 0.15 + rnd() * 0.7) / Math.ceil(nPeds / walks.length)) * r.len, v: 0, v0: 1.18 + rnd() * 0.16, ph: rnd(), s: 0.92 + rnd() * 0.16, walk: 0 };
   });
   /** Comme les voitures : chacun règle son pas sur celui qui le précède, sur sa voie. */
   function walk(dt: number) {
@@ -266,13 +313,13 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
       let gap = Infinity;
       for (const j of peds) {
         if (j === i || j.r !== i.r) continue;
-        gap = Math.min(gap, ((((j.d - i.d) % i.r.len) + i.r.len) % i.r.len) - 0.75);
+        gap = Math.min(gap, ((((j.d - i.d) % i.r.len) + i.r.len) % i.r.len) - 1.3);
       }
       const want = Math.min(i.v0, Math.max(0, gap * 1.5));
       i.v += THREE.MathUtils.clamp(want - i.v, -4 * dt, 1.5 * dt);
       if (gap < 0.05) i.v = 0;
     }
-    for (const o of peds) { o.d = (o.d + o.v * dt) % o.r.len; o.walk += o.v * dt * 3.2; }
+    for (const o of peds) { o.d = (o.d + o.v * dt) % o.r.len; o.walk += (o.v * dt) / cycleLength(o.v0, 1.7 * o.s); }
   }
   for (let k = 0; k < 300; k++) walk(0.05);
   const pPos = V(0, 0, 0), pTan = V(0, 0, 0), SC = V(1, 1, 1);
@@ -282,13 +329,14 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
   };
   /** Passants MakeHuman (people.ts), une fois chargés : remplacent les silhouettes instanciées. */
   let bodies: Body[] | null = null;
-  const dL = V(0, 0, 0), dR = V(0, 0, 0), sL = V(0, 0, 0), sR = V(0, 0, 0), aL = V(0, 0, 0), aR = V(0, 0, 0);
+  const step: Pose = {};
   /**
    * Prépare un passant MakeHuman par marcheur (modèles en alternance), dans `parent` (hors scène, le
    * temps de compiler leurs shaders) ; l'échange a lieu à l'appel de la fonction rendue.
    */
-  function adoptPeople(templates: THREE.Object3D[], parent: THREE.Object3D): () => void {
-    const made = peds.map((_, i) => makeBody(templates[i % templates.length]));
+  function adoptPeople(all: THREE.Object3D[], parent: THREE.Object3D): () => void {
+    const templates = all.filter((t) => t.name !== 'passant_4'); // Lucie est unique
+    const made = peds.map((_, i) => makeBody(templates[(i * 3 + Math.floor(i / templates.length)) % templates.length]));
     made.forEach((b) => parent.add(b.root));
     return () => {
       bodies = made;
@@ -304,15 +352,13 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
         o.r.c.getPointAt(u, pPos); o.r.c.getTangentAt(u, pTan);
         if (o.r.dir < 0) pTan.negate();
         const b = bodies![i];
-        b.root.position.set(pPos.x, 0.2 + Math.abs(Math.cos(o.walk + o.ph)) * 0.02 * Math.min(1, o.v), pPos.z);
         b.root.rotation.y = Math.atan2(pTan.x, pTan.z);
         b.root.scale.setScalar(o.s);
-        // pas : cuisses en opposition, bras en contre-temps, légèrement écartés du corps
-        const sw = Math.sin(o.walk + o.ph) * 0.42 * Math.min(1, o.v);
-        limbDir(-sw, 0, dL); limbDir(sw, 0, dR);
-        // chaque bras part à l'opposé de la jambe de son côté
-        limbDir(sw * 0.7, 0.12, aL); limbDir(-sw * 0.7, -0.12, aR);
-        b.pose({ thigh_l: dL, thigh_r: dR, calf_l: shinDir(dL, sL), calf_r: shinDir(dR, sR), upperarm_l: aL, upperarm_r: aR });
+        const k = Math.min(1, o.v / 0.5), lift = walkPose(b, o.walk + o.ph, cycleLength(o.v0, 1.7 * o.s) / o.s, k, step);
+        // léger balancement latéral vers la jambe d'appui
+        const sway = Math.cos((o.walk + o.ph) * Math.PI * 2 - 1.9) * 0.018 * k;
+        b.root.position.set(pPos.x + pTan.z * sway, 0.2 + lift * o.s, pPos.z - pTan.x * sway);
+        b.pose(step);
       });
       return;
     }
@@ -321,12 +367,12 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
       o.r.c.getPointAt(u, pPos); o.r.c.getTangentAt(u, pTan);
       if (o.r.dir < 0) pTan.negate();
       Q.setFromAxisAngle(UP, Math.atan2(pTan.x, pTan.z));
-      pPos.y = 0.2 + Math.abs(Math.cos(o.walk + o.ph)) * 0.03 * Math.min(1, o.v);
+      pPos.y = 0.2 + Math.abs(Math.cos((o.walk + o.ph) * Math.PI * 2)) * 0.03 * Math.min(1, o.v);
       SC.setScalar(o.s);
       M.compose(pPos, Q, SC);
       PD.torso.setMatrixAt(i, P.multiplyMatrices(M, T.torso));
       PD.head.setMatrixAt(i, P.multiplyMatrices(M, T.head));
-      const sw = Math.sin(o.walk + o.ph) * 0.45 * Math.min(1, o.v);
+      const sw = Math.sin((o.walk + o.ph) * Math.PI * 2) * 0.45 * Math.min(1, o.v);
       [-0.09, 0.09].forEach((x, k) => {
         P.makeTranslation(x, 0.78, 0).multiply(R.makeRotationX(k ? -sw : sw)).premultiply(M);
         PD.leg.setMatrixAt(i * 2 + k, P);
@@ -367,7 +413,8 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
 
   const chim = V(0, 0, 0);
   drawVehicles(); drawPeds(0, 0);
-  function update(time: number, dt: number) {
+  function update(time: number, dt: number, onRoad: { x: number; z: number }[] = []) {
+    blockers = onRoad;
     if (dt > 0) { drive(dt); drawVehicles(); drawPeds(time, dt); }
     for (const b of birds) {
       const a = time * b.v + b.ph;
@@ -387,5 +434,5 @@ export function buildLife(scene: THREE.Scene, rnd: Rnd, cloudTex: THREE.Texture,
   }
   /** Nuages : la couleur du ciel les teinte, la nuit les efface. */
   const tintClouds = (c: THREE.Color, opacity: number) => { for (const k of clouds) { k.s.material.color.copy(c); k.s.material.opacity = opacity; } };
-  return { update, adoptCars, adoptPeople, tintClouds };
+  return { update, adoptCars, adoptPeople, tintClouds, setLights };
 }
